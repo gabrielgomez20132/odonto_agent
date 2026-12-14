@@ -37,3 +37,6 @@ docker/nginx/acme/*
 
 # capturas de pantalla generadas por Claude
 Claude outputs/
+
+# generado por deploy.sh en la VPS
+docker-compose.vps.yml
