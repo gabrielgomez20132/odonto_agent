@@ -157,4 +157,43 @@ describe("comandos", () => {
     assert.equal(interpretar("pieza 18").intent, "desconocido");
     assert.equal(interpretar("").intent, "desconocido");
   });
+
+  it("acepta un si aunque venga acompañado o con el eco de la pregunta", () => {
+    for (const t of ["sí", "Sí.", "sí dale", "si si", "sí, confirmo", "dale sí", "de acuerdo"]) {
+      assert.equal(interpretar(t).intent, "confirmar", t);
+    }
+    assert.equal(interpretar("Cargo extracción en la pieza 18, estado planificado. ¿Confirmás? Sí").intent, "confirmar");
+    assert.equal(interpretar("no, cancelá").intent, "cancelar");
+    assert.equal(interpretar("sí no").intent, "desconocido");
+    assert.deepEqual(interpretar("Dos."), { intent: "elegir", n: 2 });
+  });
+
+  it("cambia de paciente de muchas formas", () => {
+    const q = (t: string) => {
+      const c = interpretar(t);
+      return c.intent === "abrir_paciente" ? c.query : c.intent;
+    };
+    assert.equal(q("quiero el de Álvarez Pablo"), "alvarez pablo");
+    assert.equal(q("el de Álvarez Pablo quiero"), "alvarez pablo");
+    assert.equal(q("abrime el odontograma de Paula Álvarez"), "paula alvarez");
+    assert.equal(q("la ficha de Gómez"), "gomez");
+    assert.equal(q("pasemos a Romero"), "romero");
+    assert.equal(q("ahora con Diego Acosta"), "diego acosta");
+    assert.equal(q("abrime el odontograma de otro paciente"), "pedir_paciente");
+    assert.equal(q("cambiemos de paciente"), "pedir_paciente");
+    assert.equal(interpretar("odontograma").intent, "odontograma_ver");
+    assert.equal(interpretar("extracción de pieza 18").intent, "odontograma_pieza");
+  });
+
+  it("muestra los turnos", () => {
+    const t = (x: string) => interpretar(x) as Record<string, unknown>;
+    assert.deepEqual(t("mostrame los turnos de hoy"), { intent: "turnos_ver", day: "hoy", mine: false, next: false, read: false });
+    assert.equal(t("turnos de mañana").day, "manana");
+    assert.equal(t("la agenda del jueves").day, "jueves");
+    assert.equal(t("¿quién sigue?").next, true);
+    assert.equal(t("próximo paciente").next, true);
+    assert.equal(t("¿cuándo vuelve el paciente?").mine, true);
+    assert.equal(t("leé los turnos de hoy").read, true);
+    assert.equal(interpretar("agendale un turno para mañana").intent, "desconocido");
+  });
 });

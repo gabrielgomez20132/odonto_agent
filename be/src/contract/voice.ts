@@ -35,6 +35,19 @@ export type EducationTopic = (typeof educationTopics)[number];
  */
 export const voiceCommandSchema = z.discriminatedUnion("intent", [
   z.object({ intent: z.literal("abrir_paciente"), query: z.string().trim().min(2).max(120) }),
+  /** "Cambiemos de paciente" sin decir cual: se pregunta el nombre. */
+  z.object({ intent: z.literal("pedir_paciente") }),
+  /** Turnos de un dia, o los proximos del paciente que se esta atendiendo. */
+  z.object({
+    intent: z.literal("turnos_ver"),
+    day: z.enum(["hoy", "manana", "pasado", "ayer", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]),
+    /** Solo los del paciente actual. */
+    mine: z.boolean(),
+    /** "¿Quien sigue?": se contesta solo el proximo. */
+    next: z.boolean(),
+    /** "Leé los turnos": se leen uno por uno. */
+    read: z.boolean(),
+  }),
   z.object({ intent: z.literal("inicio") }),
   z.object({ intent: z.literal("odontograma_ver") }),
   z.object({
@@ -119,7 +132,19 @@ export type VoiceView =
   | "radiografia"
   | "educacion"
   | "consentimiento"
-  | "whatsapp";
+  | "whatsapp"
+  | "turnos";
+
+export type VoiceAgendaItem = {
+  id: string;
+  time: string;
+  patient: string;
+  practice: string;
+  professional: string;
+  chair: string | null;
+  status: string;
+  statusLabel: string;
+};
 
 export type VoiceScene = {
   status: VoiceStatus;
@@ -139,6 +164,8 @@ export type VoiceScene = {
   education: { topic: EducationTopic; title: string; steps: { title: string; text: string }[] } | null;
   consent: { id: string; title: string; signUrl: string; expiresAt: string; signed: boolean } | null;
   whatsapp: { to: string; what: string; simulated: boolean; sentAt: string } | null;
+  /** Turnos a la vista: los del dia o los proximos del paciente. */
+  agenda: { title: string; items: VoiceAgendaItem[]; nextIndex: number | null } | null;
   updatedAt: string;
 };
 

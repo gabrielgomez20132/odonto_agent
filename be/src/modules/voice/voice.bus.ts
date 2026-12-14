@@ -16,6 +16,7 @@ export function emptyScene(): VoiceScene {
     education: null,
     consent: null,
     whatsapp: null,
+    agenda: null,
     updatedAt: new Date().toISOString(),
   };
 }

@@ -124,6 +124,64 @@ function palabrasUtiles(t: string): string {
     .trim();
 }
 
+/** Palabras que sobran al decir un nombre: "quiero ver a Paula Alvarez porfa". */
+const SOBRA_EN_NOMBRE = new Set([
+  "quiero", "queria", "ver", "ahora", "otro", "otra", "odontograma", "abrime", "abri", "abrir", "mostrame",
+  "dame", "poneme", "pone", "cambia", "cambiar", "pasemos", "pasa", "seguimos", "sigamos", "vamos", "atender",
+  "senor", "senora", "sr", "sra", "don", "dona", "nene", "nena", "bueno", "dale", "che",
+]);
+
+/** Deja solo lo que puede ser nombre, apellido o documento. */
+export function nombrePaciente(t: string): string {
+  return palabrasUtiles(t)
+    .split(" ")
+    .filter((w) => w && !SOBRA_EN_NOMBRE.has(w))
+    .join(" ");
+}
+
+const SI = new Set(["si", "sii", "siii", "dale", "ok", "okey", "okay", "confirmo", "confirmado", "confirmalo", "correcto", "exacto", "afirmativo", "perfecto", "hacelo", "guardalo", "adelante", "claro", "obvio", "aceptar"]);
+const NO = new Set(["no", "nop", "cancelar", "cancela", "cancelalo", "olvidalo", "anula", "anular", "negativo"]);
+
+/**
+ * "Si", "si dale", "si si confirmo": una respuesta corta con alguna palabra de
+ * si y ninguna de no. Tambien "... confirmas si", cuando el microfono junta el
+ * eco de la pregunta con la respuesta.
+ */
+export function respuestaCorta(texto: string): "confirmar" | "cancelar" | null {
+  // El reconocimiento suele devolver "Sí." o "Sí, dale": sin puntuacion.
+  const t = texto.replace(/[^a-z0-9ñ ]/g, " ").replace(/\s+/g, " ").trim();
+  const words = t.split(" ").filter(Boolean);
+  const last = words.at(-1) ?? "";
+  if (/\bconfirmas\b/.test(t) && words.length > 2) {
+    if (SI.has(last)) return "confirmar";
+    if (NO.has(last)) return "cancelar";
+  }
+  if (words.length === 0 || words.length > 4) return null;
+  const yes = words.some((w) => SI.has(w)) || /^(esta bien|de acuerdo|asi esta bien|si por favor)$/.test(t);
+  const no = words.some((w) => NO.has(w)) || /^(dejalo|mejor no|no gracias|borra eso)$/.test(t);
+  if (yes && !no) return "confirmar";
+  if (no && !yes) return "cancelar";
+  return null;
+}
+
+const DIAS = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"] as const;
+
+/** "Mostrame los turnos de mañana", "¿quién sigue?", "¿cuándo vuelve?" */
+function leerTurnos(t: string): VoiceCommand | null {
+  // Dar o mover un turno todavia se hace en la agenda, no por voz.
+  if (/\b(agend(?:ale|ame|alo|ar)\w*|agenda (?:un |el |otro )?turno|dale un turno|sacale un turno|nuevo turno|reprogram\w+|cancel\w+ (?:el )?turno)\b/.test(t)) return null;
+
+  const next = /\b(quien sigue|quien viene|que sigue|quien es el (?:proximo|siguiente)|(?:proximo|siguiente) (?:paciente|turno))\b/.test(t);
+  const mine = /\b(de este paciente|del paciente|sus turnos|su (?:proximo )?turno|cuando vuelve|cuando (?:le )?toca|cuando tiene (?:turno|que volver))\b/.test(t);
+  const hablaDeTurnos = /\b(turnos?|agenda|citas?|pacientes de (?:hoy|manana))\b/.test(t);
+  if (!next && !mine && !hablaDeTurnos) return null;
+
+  const day =
+    /\bpasado manana\b/.test(t) ? "pasado" : /\bmanana\b/.test(t) ? "manana" : /\bayer\b/.test(t) ? "ayer" : (DIAS.find((d) => new RegExp(`\\b${d}\\b`).test(t)) ?? "hoy");
+  const read = /\b(le[eo]|lee|leer|leeme|lea|decime|nombrame)\b/.test(t) && !next;
+  return { intent: "turnos_ver", day, mine, next: next && !mine, read };
+}
+
 /* ------------------------------------------------------------------ */
 /* Interprete                                                          */
 /* ------------------------------------------------------------------ */
@@ -133,9 +191,13 @@ export function interpretar(texto: string): VoiceCommand {
   if (!limpio) return { intent: "desconocido" };
 
   // Con los numeros pasados a digitos, el resto del analisis es mas simple.
-  const t = palabrasADigitos(limpio);
+  // Sin la puntuacion del final: el reconocimiento devuelve "Dos." o "Odontograma.".
+  const t = palabrasADigitos(limpio.replace(/[.,;:!?]+$/, "").trim());
 
   /* --- Respuestas cortas --------------------------------------------- */
+  const corta = respuestaCorta(t);
+  if (corta) return { intent: corta };
+
   if (/^(si|sii+|dale|ok|okey|okay|listo|confirmo|confirmado|confirmalo|correcto|exacto|esta|esta bien|aceptar|guardalo|guarda|hacelo|mandalo|adelante|perfecto)$/.test(t)) {
     return { intent: "confirmar" };
   }
@@ -153,6 +215,10 @@ export function interpretar(texto: string): VoiceCommand {
   if (/\b(inicio|pantalla principal|volver|limpiar pantalla|terminar consulta|cerrar paciente)\b/.test(t) && !/presupuesto|odontograma/.test(t)) {
     return { intent: "inicio" };
   }
+
+  /* --- Turnos ------------------------------------------------------- */
+  const turnos = leerTurnos(t);
+  if (turnos) return turnos;
 
   /* --- Presupuesto y consentimiento (antes que el odontograma: nombran practicas) --- */
   const hablaDePresupuesto = /\bpresupuest\w*/.test(t);
@@ -229,16 +295,35 @@ export function interpretar(texto: string): VoiceCommand {
     };
   }
 
+  // "el odontograma de Alvarez", "la ficha de Paula Alvarez": primero se cambia de paciente.
+  const deOtro = t.match(/\b(?:odontograma|ficha|historia(?: clinica)?|dientes)\s+(?:de|del|para)\s+(?:la |el )?(?:paciente )?(.+)/);
+  if (deOtro) {
+    if (/\botr[oa]\b/.test(deOtro[1]!)) return { intent: "pedir_paciente" };
+    const query = nombrePaciente(deOtro[1]!);
+    if (query.length >= 2) return { intent: "abrir_paciente", query };
+  }
+
   if (/\bodontograma\b/.test(t) || /\b(mostr\w*|ver|abri\w*) (?:los )?dientes\b/.test(t)) {
     return { intent: "odontograma_ver" };
   }
 
   /* --- Paciente ------------------------------------------------------ */
+  if (/\b(otr[oa] paciente|cambi\w* (?:de )?paciente)\b$/.test(t)) {
+    return { intent: "pedir_paciente" };
+  }
+  const cambio = t.match(
+    /^(?:(?:ahora |bueno |dale )?(?:quiero|queria|necesito|pasemos a|pasa a|pasame a|cambia\w* a|seguimos con|sigamos con|vamos con|ahora con|ahora)\s+(?:ver |atender |abrir )?(?:a |al |el de |la de |el |la )?|(?:el|la) de\s+)(.+)$/,
+  );
+  if (cambio) {
+    const query = nombrePaciente(cambio[1]!);
+    if (query.length >= 2) return { intent: "abrir_paciente", query };
+  }
+
   const paciente = t.match(
     /\b(?:abri\w*|abre|busca\w*|carga\w*|atendemos(?: a)?|atiende\w*|paciente|ficha(?: de)?|historia(?: clinica)?(?: de)?|vino|llego)\b\s+(.+)/,
   );
   if (paciente) {
-    const query = palabrasUtiles(paciente[1]!);
+    const query = nombrePaciente(paciente[1]!);
     if (query.length >= 2) return { intent: "abrir_paciente", query };
   }
 

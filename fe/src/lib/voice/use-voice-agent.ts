@@ -92,6 +92,29 @@ function isClosing(text: string): boolean {
   return CLOSING.test(normalizeSpeech(text));
 }
 
+/**
+ * El microfono a veces levanta la voz del propio asistente ("...¿Confirmás?")
+ * y la devuelve pegada a la respuesta del usuario. Se sacan esas palabras:
+ * "cargo extraccion en la pieza 18 confirmas si" queda en "si".
+ */
+export function withoutEcho(heard: string, spoken: string): string | null {
+  const words = normalizeSpeech(heard).split(" ").filter(Boolean);
+  const said = normalizeSpeech(spoken).split(" ").filter(Boolean);
+  if (said.length === 0 || words.length < 3) return heard;
+
+  // Cuantas palabras del principio repiten un tramo seguido de lo que dijo el asistente.
+  let echoed = 0;
+  for (let start = 0; start < said.length; start++) {
+    let k = 0;
+    while (k < words.length && start + k < said.length && words[k] === said[start + k]) k++;
+    echoed = Math.max(echoed, k);
+  }
+
+  if (echoed === words.length) return null; // todo era eco
+  if (echoed < 4) return heard; // coincidencia casual: es lo que dijo el usuario
+  return words.slice(echoed).join(" ");
+}
+
 async function postJson<T>(url: string, body: unknown): Promise<{ ok: boolean; data: T | null }> {
   const response = await fetch(url, {
     method: "POST",
@@ -137,6 +160,11 @@ export function useVoiceAgent({
   const settleTimer = useRef<number | null>(null);
   /** Hasta cuando sigue abierta la conversacion (0: cerrada). */
   const sessionUntil = useRef(0);
+  /** Lo ultimo que dijo el asistente, para reconocer su eco. */
+  const lastSpoken = useRef("");
+  const lastSpokenAt = useRef(0);
+  /** Lo que se dijo mientras se procesaba el comando anterior (no se pierde). */
+  const queued = useRef<string | null>(null);
 
   const pendingRef = useRef<VoiceCommand | null>(null);
   const optionsRef = useRef<VoiceCommand[] | null>(null);
@@ -218,6 +246,8 @@ export function useVoiceAgent({
 
   const say = useCallback(async (text: string) => {
     if (!settingsRef.current.speakReplies) return;
+    lastSpoken.current = text;
+    lastSpokenAt.current = Date.now();
     speakingRef.current = true;
     try {
       await speak(text);
@@ -264,11 +294,12 @@ export function useVoiceAgent({
           return;
         }
 
-        // Charla de fondo con la conversacion abierta: no se contesta ni se
-        // estira la conversacion.
+        // Charla de fondo con la conversacion abierta: se muestra lo que se
+        // entendio pero no se contesta en voz alta ni se estira la conversacion.
         if (data.outcome === "ignored" && inSession && !data.pending) {
-          setHeard(null);
+          setReply(data.reply);
           setStatus("listening");
+          onSceneRef.current?.(data.scene);
           rearm = "resume";
           return;
         }
@@ -318,6 +349,10 @@ export function useVoiceAgent({
         }
         settle();
         if (oneShotRef.current && !armedRef.current) stopRecognition();
+        // Si mientras tanto dijeron algo (un "si" rapido), se atiende ahora.
+        const next = queued.current;
+        queued.current = null;
+        if (next) window.setTimeout(() => handleFinalRef.current(next), 0);
       }
     },
     [arm, openSession, postStatus, say, settle],
@@ -336,8 +371,21 @@ export function useVoiceAgent({
 
   const handleFinal = useCallback(
     (raw: string) => {
-      const text = raw.trim();
-      if (!text || speakingRef.current || busyRef.current) return;
+      let text = raw.trim();
+      if (!text || speakingRef.current) return;
+
+      // El eco de lo ultimo que dijo el asistente llega hasta unos segundos despues.
+      if (Date.now() - lastSpokenAt.current < 8000) {
+        const clean = withoutEcho(text, lastSpoken.current);
+        if (!clean) return;
+        text = clean;
+      }
+
+      // Ocupado con el comando anterior: se guarda y se atiende al terminar.
+      if (busyRef.current) {
+        queued.current = text;
+        return;
+      }
 
       if (armedRef.current) {
         // "odonto, ..." dentro de la conversacion: se saca la palabra.
@@ -368,6 +416,10 @@ export function useVoiceAgent({
     },
     [endSession, openSession, send],
   );
+  const handleFinalRef = useRef(handleFinal);
+  useEffect(() => {
+    handleFinalRef.current = handleFinal;
+  }, [handleFinal]);
 
   /* --- Reconocimiento -------------------------------------------------------- */
 

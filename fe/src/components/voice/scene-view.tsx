@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CircleCheck,
   FileSignature,
@@ -83,6 +83,7 @@ export function SceneView({ scene, clinicName }: { scene: VoiceScene; clinicName
           {scene.view === "educacion" && <Educacion scene={scene} />}
           {scene.view === "consentimiento" && <Consentimiento scene={scene} />}
           {scene.view === "whatsapp" && <WhatsApp scene={scene} />}
+          {scene.view === "turnos" && <Turnos scene={scene} />}
         </div>
       </main>
 
@@ -263,6 +264,80 @@ function Educacion({ scene }: { scene: VoiceScene }) {
       <p className="text-center text-base text-slate-500">
         Esta explicación es general. Tu odontólogo te cuenta los detalles de tu caso.
       </p>
+    </div>
+  );
+}
+
+const ESTADO_TURNO_STYLE: Record<string, string> = {
+  programado: "bg-slate-700 text-slate-200",
+  confirmado: "bg-sky-500/20 text-sky-200",
+  en_sala: "bg-amber-500/20 text-amber-200",
+  en_atencion: "bg-violet-500/20 text-violet-200",
+  completado: "bg-emerald-500/20 text-emerald-200",
+  ausente: "bg-red-500/20 text-red-200",
+  cancelado: "bg-slate-800 text-slate-500 line-through",
+};
+
+function Turnos({ scene }: { scene: VoiceScene }) {
+  const agenda = scene.agenda;
+  const listRef = useRef<HTMLOListElement>(null);
+  const focus = scene.step ?? agenda?.nextIndex ?? null;
+
+  // El que se esta leyendo (o el que sigue) siempre a la vista, aunque la lista sea larga.
+  useEffect(() => {
+    if (focus === null) return;
+    listRef.current?.children[focus]?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [focus, agenda]);
+
+  if (!agenda) return null;
+
+  return (
+    <div className="grid gap-5">
+      <h2 className="text-center text-4xl font-semibold first-letter:uppercase">{agenda.title}</h2>
+      {agenda.items.length === 0 ? (
+        <p className="text-center text-2xl text-slate-400">No hay turnos.</p>
+      ) : (
+        <ol ref={listRef} className="grid max-h-[62svh] gap-2 overflow-y-auto pr-1">
+          {agenda.items.map((item, index) => {
+            const reading = scene.step === index;
+            const next = agenda.nextIndex === index;
+            const done =
+              item.status === "completado" ||
+              item.status === "ausente" ||
+              item.status === "cancelado" ||
+              (agenda.nextIndex !== null && index < agenda.nextIndex);
+            return (
+              <li
+                key={item.id}
+                className={cn(
+                  "grid grid-cols-[auto_1fr_auto] items-center gap-5 rounded-xl border px-5 py-3 transition-all",
+                  reading
+                    ? "scale-[1.01] border-sky-400 bg-sky-500/20"
+                    : next
+                      ? "border-emerald-400 bg-emerald-500/10"
+                      : "border-slate-800 bg-slate-900",
+                  done && !reading && "opacity-50",
+                )}
+              >
+                <span className="min-w-24 text-2xl font-semibold tabular-nums">{item.time}</span>
+                <div className="min-w-0">
+                  <p className="truncate text-2xl font-medium">
+                    {item.patient}
+                    {next && <span className="ml-3 align-middle text-sm font-semibold tracking-wide text-emerald-300 uppercase">Sigue</span>}
+                  </p>
+                  <p className="truncate text-lg text-slate-400">
+                    {item.practice} · {item.professional}
+                    {item.chair ? ` · ${item.chair}` : ""}
+                  </p>
+                </div>
+                <span className={cn("rounded-full px-3 py-1 text-sm font-medium", ESTADO_TURNO_STYLE[item.status] ?? "bg-slate-700")}>
+                  {item.statusLabel}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </div>
   );
 }

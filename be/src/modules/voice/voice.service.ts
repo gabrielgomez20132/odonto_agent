@@ -30,7 +30,8 @@ import { PermissionsService } from "../permissions/permissions.service";
 import type { PermissionLevel, PermissionModule } from "../../contract";
 import { ConsentLinkService } from "./consent-link.service";
 import { EDUCATION } from "./education";
-import { interpretar } from "./parser";
+import { interpretar, nombrePaciente } from "./parser";
+import { limpiar as limpiarParaNombre } from "./spanish";
 import { conTildes, formatearPesos, limpiar } from "./spanish";
 import { emptyScene, VoiceBus } from "./voice.bus";
 
@@ -54,7 +55,62 @@ const AYUDA =
   'Podés decir, por ejemplo: "atendemos a Diego Arrechea", "extracción de pieza 18", "caries en el 16 oclusal", ' +
   '"agregá un implante en la pieza 36 al presupuesto", "modificame el valor del implante a 950 mil", ' +
   '"aplicá 10 por ciento de descuento", "enviá el presupuesto por WhatsApp", "mostrá la radiografía", ' +
-  '"leé cada pieza", "mostrale el video del implante" o "mandá el consentimiento".';
+  '"leé cada pieza", "mostrale el video del implante", "mandá el consentimiento", ' +
+  '"mostrame los turnos de hoy", "¿quién sigue?" o "¿cuándo vuelve el paciente?".';
+
+const ESTADO_TURNO: Record<string, string> = {
+  programado: "Programado",
+  confirmado: "Confirmado",
+  en_sala: "En sala",
+  en_atencion: "En atención",
+  completado: "Atendido",
+  ausente: "Ausente",
+  cancelado: "Cancelado",
+};
+
+// Fechas en la zona horaria del servidor (TZ del contenedor), como el resto de la API.
+function startOfDay(date: Date): Date {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+function endOfDay(date: Date): Date {
+  const d = new Date(date);
+  d.setHours(23, 59, 59, 999);
+  return d;
+}
+function addDays(date: Date, days: number): Date {
+  const d = new Date(date);
+  d.setDate(d.getDate() + days);
+  return d;
+}
+
+const DIA_SEMANA = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"];
+
+/** Fecha del dia pedido: "mañana", "el jueves" (el proximo, o hoy si es jueves). */
+function diaPedido(day: string, now: Date): Date {
+  if (day === "hoy") return now;
+  if (day === "manana") return addDays(now, 1);
+  if (day === "pasado") return addDays(now, 2);
+  if (day === "ayer") return addDays(now, -1);
+  const target = DIA_SEMANA.indexOf(day);
+  return addDays(now, (target - now.getDay() + 7) % 7);
+}
+
+function plural(n: number, uno: string, varios: string): string {
+  return `${n} ${n === 1 ? uno : varios}`;
+}
+
+function capitalizar(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** Texto de una opcion para volver a listarla o reconocerla por nombre. */
+function describir(c: VoiceCommand): string {
+  if (c.intent === "abrir_paciente") return c.query;
+  if ("practiceQuery" in c) return String(c.practiceQuery);
+  return c.intent;
+}
 
 /** Que seccion y que nivel pide cada comando de voz. */
 const VOICE_ACCESS: Partial<Record<VoiceCommand["intent"], [PermissionModule, PermissionLevel]>> = {
@@ -68,6 +124,7 @@ const VOICE_ACCESS: Partial<Record<VoiceCommand["intent"], [PermissionModule, Pe
   presupuesto_descuento: ["pacientes", "editar"],
   presupuesto_enviar: ["pacientes", "editar"],
   radiografia_mostrar: ["imagenes", "ver"],
+  turnos_ver: ["agenda", "ver"],
   consentimiento: ["pacientes", "editar"],
 };
 
@@ -120,11 +177,6 @@ export class VoiceService {
 
     try {
       const result = await this.handle(user, ctx, request);
-      // Lo que no era un comando (charla de fondo en modo conversacion) no
-      // cambia la TV.
-      if (result.outcome === "ignored" && !looksLikeCommand) {
-        return { ...result, scene: this.bus.get(user.clinicId) };
-      }
       // La escena guarda lo que se escucho, para que la TV lo muestre.
       this.bus.set(user.clinicId, { ...result.scene, heard: request.text });
       return { ...result, scene: this.bus.get(user.clinicId) };
@@ -135,12 +187,47 @@ export class VoiceService {
 
   private async handle(user: RequestUser, ctx: Ctx, request: VoiceRequestValues): Promise<VoiceResult> {
     let command = interpretar(request.text);
-    const pending = request.pending ?? null;
+    let pending = request.pending ?? null;
+
+    // Se pregunto "¿que paciente?": lo que diga ahora es el nombre.
+    if (pending?.intent === "pedir_paciente") {
+      pending = null;
+      if (command.intent === "desconocido" || command.intent === "confirmar") {
+        const query = nombrePaciente(limpiarParaNombre(request.text));
+        if (query.length >= 2) command = { intent: "abrir_paciente", query };
+      }
+    }
+
+    // Una sola opcion en pantalla ("¿Es Paula Alvarez?"): el "si" la elige.
+    if (command.intent === "confirmar" && !pending && request.options?.length === 1) {
+      command = request.options[0]!;
+    }
+    // Varias opciones y dicen un "si" suelto: hay que elegir cual.
+    if (command.intent === "confirmar" && !pending && (request.options?.length ?? 0) > 1) {
+      const base = await this.say(user, ctx, "clarify", "Decime cuál: el número o el nombre.", { status: "confirm" });
+      return { ...base, options: request.options!.map((c) => ({ label: describir(c), command: c })) };
+    }
+    // Con opciones en pantalla se puede elegir diciendo el nombre: "Gonzalo".
+    if (command.intent === "desconocido" && request.options?.length) {
+      const dicho = limpiarParaNombre(request.text).split(" ").filter((w) => w.length >= 3);
+      const elegidas = request.options.filter((c) => {
+        const texto = limpiarParaNombre(describir(c));
+        return dicho.length > 0 && dicho.every((w) => texto.includes(w));
+      });
+      if (elegidas.length === 1) command = elegidas[0]!;
+    }
 
     switch (command.intent) {
       case "confirmar":
         if (!pending) return this.say(user, ctx, "ignored", "No hay nada para confirmar.");
         return this.execute(user, ctx, pending);
+
+      case "pedir_paciente":
+        return this.say(user, ctx, "clarify", "¿Qué paciente? Decime el nombre o el apellido.", {
+          status: "confirm",
+          pending: { intent: "pedir_paciente" },
+          keepPatient: true,
+        });
 
       case "cancelar":
         return this.say(user, ctx, "done", pending ? "Listo, lo cancelé. No se guardó nada." : "De acuerdo.");
@@ -371,6 +458,9 @@ export class VoiceService {
       case "educacion":
         return this.explain(user, ctx, command.topic);
 
+      case "turnos_ver":
+        return this.showAppointments(user, ctx, command);
+
       case "consentimiento":
         return this.sendConsent(user, ctx, command.topic);
 
@@ -408,13 +498,31 @@ export class VoiceService {
       .orderBy(asc(patients.lastName))
       .limit(5);
 
-    if (rows.length === 0) return this.say(user, ctx, "error", `No encontré a "${query}" entre los pacientes.`, { status: "error" });
+    if (rows.length === 0) {
+      // Sin coincidencia exacta ("Alvarez Pablo" y el paciente es Paula
+      // Alvarez): se ofrecen los que coinciden en alguna palabra.
+      const parecidos = await this.similarPatients(user, tokens);
+      if (parecidos.length === 0) {
+        return this.say(user, ctx, "error", `No encontré a "${query}" entre los pacientes.`, { status: "error" });
+      }
+      const options = parecidos.map((p) => ({
+        label: `${p.firstName} ${p.lastName}`,
+        // Nombre y documento: se puede elegir diciendo el nombre y no se confunde con un homonimo.
+        command: { intent: "abrir_paciente" as const, query: `${p.firstName} ${p.lastName}${p.docNumber ? ` ${p.docNumber}` : ""}` },
+      }));
+      if (options.length === 1) {
+        const base = await this.say(user, ctx, "clarify", `No encontré a "${query}". ¿Es ${options[0]!.label}?`, { status: "confirm" });
+        return { ...base, options };
+      }
+      return this.clarify(user, ctx, `No encontré a "${query}". ¿Es alguno de estos?`, options);
+    }
 
     if (rows.length > 1) {
       const options = rows.map((p) => ({
         label: `${p.lastName}, ${p.firstName}${p.docNumber ? ` · ${p.docNumber}` : ""}`,
         // Por documento si lo tiene: el nombre solo puede repetirse.
-        command: { intent: "abrir_paciente" as const, query: p.docNumber ?? `${p.firstName} ${p.lastName}` },
+        // Nombre y documento: se puede elegir diciendo el nombre y no se confunde con un homonimo.
+        command: { intent: "abrir_paciente" as const, query: `${p.firstName} ${p.lastName}${p.docNumber ? ` ${p.docNumber}` : ""}` },
       }));
       return this.clarify(user, ctx, "Encontré más de un paciente. ¿Cuál?", options);
     }
@@ -424,6 +532,29 @@ export class VoiceService {
     return this.result(user, next, "done", `Listo, atendemos a ${patient.firstName} ${patient.lastName}.`, {
       view: "odontograma",
     });
+  }
+
+  /** Pacientes que coinciden en la mayor cantidad de palabras del nombre dicho. */
+  private async similarPatients(user: RequestUser, tokens: string[]) {
+    const fullName = plain(sql`${patients.firstName} || ' ' || ${patients.lastName}`);
+    const score = sql<number>`(${sql.join(
+      tokens.map((t) => sql`(case when ${fullName} like ${`%${t}%`} then 1 else 0 end)`),
+      sql` + `,
+    )})`;
+    const rows = await this.db
+      .select({
+        id: patients.id,
+        firstName: patients.firstName,
+        lastName: patients.lastName,
+        docNumber: patients.docNumber,
+        score: score.as("score"),
+      })
+      .from(patients)
+      .where(and(eq(patients.clinicId, user.clinicId), eq(patients.isActive, true), sql`${score} > 0`))
+      .orderBy(sql`score desc`, asc(patients.lastName))
+      .limit(4);
+    const best = rows[0]?.score ?? 0;
+    return rows.filter((r) => r.score === best);
   }
 
   private needPatient(user: RequestUser, ctx: Ctx): VoiceResult | null {
@@ -784,6 +915,124 @@ export class VoiceService {
     });
   }
 
+  /** Turnos del dia (o de los proximos del paciente) en la TV, con el que sigue marcado. */
+  private async showAppointments(
+    user: RequestUser,
+    ctx: Ctx,
+    command: Extract<VoiceCommand, { intent: "turnos_ver" }>,
+  ): Promise<VoiceResult> {
+    const [clinic] = await this.db
+      .select({ timezone: clinics.timezone })
+      .from(clinics)
+      .where(eq(clinics.id, user.clinicId))
+      .limit(1);
+    const timeZone = clinic?.timezone ?? "America/Argentina/Buenos_Aires";
+    const now = new Date();
+
+    let from: Date;
+    let to: Date;
+    let title: string;
+    let cuando = "";
+    let patientName: string | null = null;
+
+    if (command.mine) {
+      const need = this.needPatient(user, ctx);
+      if (need) return need;
+      const patient = await this.loadPatient(user.clinicId, ctx.patientId!);
+      patientName = patient ? `${patient.firstName} ${patient.lastName}` : "el paciente";
+      // Desde ahora: los que ya pasaron hoy no son "proximos".
+      from = new Date(now.getTime() - 15 * 60_000);
+      to = addDays(now, 365);
+      title = `Próximos turnos de ${patientName}`;
+    } else {
+      const day = diaPedido(command.day, now);
+      from = startOfDay(day);
+      to = endOfDay(day);
+      const fecha = new Intl.DateTimeFormat("es-AR", { timeZone, weekday: "long", day: "numeric", month: "long" }).format(day).replace(",", "");
+      const rel = { hoy: "hoy", manana: "mañana", pasado: "pasado mañana", ayer: "ayer" }[command.day as string];
+      title = `Turnos ${rel ? `de ${rel} · ${fecha}` : `del ${fecha}`}`;
+      cuando = rel ? `${rel}, ${fecha},` : `el ${fecha}`;
+    }
+
+    const rows = await this.db.execute(sql`
+      select
+        a.id::text as id,
+        a.starts_at as "startsAt",
+        a.status::text as status,
+        (p.first_name || ' ' || p.last_name) as patient,
+        coalesce(pr.name, nullif(trim(a.reason), ''), 'Consulta') as practice,
+        (prof.first_name || ' ' || prof.last_name) as professional,
+        c.name as chair
+      from appointments a
+      join patients p on p.id = a.patient_id
+      join professionals prof on prof.id = a.professional_id
+      left join practices pr on pr.id = a.practice_id
+      left join chairs c on c.id = a.chair_id
+      where a.clinic_id = ${user.clinicId}
+        and a.starts_at >= ${from}
+        and a.starts_at <= ${to}
+        ${command.mine ? sql`and a.patient_id = ${ctx.patientId} and a.status <> 'cancelado'` : sql``}
+      order by a.starts_at
+      limit ${command.mine ? 8 : 40}
+    `);
+
+    const hora = new Intl.DateTimeFormat("es-AR", { timeZone, hour: "2-digit", minute: "2-digit", hour12: false });
+    const fecha = new Intl.DateTimeFormat("es-AR", { timeZone, weekday: "long", day: "numeric", month: "long" });
+    type Row = { id: string; startsAt: Date | string; status: string; patient: string; practice: string; professional: string; chair: string | null };
+    const list = (rows.rows ?? []) as unknown as Row[];
+
+    const items = list.map((r) => {
+      const at = new Date(r.startsAt);
+      return {
+        id: r.id,
+        // En los turnos del paciente importa el dia; en los del dia, la hora.
+        time: command.mine ? `${fecha.format(at)} · ${hora.format(at)}` : hora.format(at),
+        patient: r.patient,
+        practice: r.practice,
+        professional: r.professional,
+        chair: r.chair,
+        status: r.status,
+        statusLabel: ESTADO_TURNO[r.status] ?? r.status,
+        at,
+      };
+    });
+
+    // El que sigue: el primero que todavia no se atendio (solo tiene sentido hoy o en los del paciente).
+    const esHoy = command.mine || command.day === "hoy";
+    const nextIndex = esHoy
+      ? items.findIndex((i) => i.at.getTime() >= now.getTime() - 15 * 60_000 && !["completado", "ausente", "cancelado"].includes(i.status))
+      : -1;
+    const next = nextIndex >= 0 ? items[nextIndex]! : null;
+
+    const activos = items.filter((i) => i.status !== "cancelado").length;
+    let reply: string;
+    if (command.mine) {
+      reply = items.length === 0 ? `${patientName} no tiene turnos próximos.` : `${patientName} tiene ${plural(items.length, "turno próximo", "turnos próximos")}. El primero es el ${items[0]!.time.replace(" · ", " a las ")}.`;
+    } else if (command.next) {
+      reply = next
+        ? `Sigue ${next.patient} a las ${next.time}, ${next.practice}${next.chair ? `, en ${next.chair}` : ""}.`
+        : activos === 0 ? "No hay turnos para hoy." : "No queda nadie más por atender hoy.";
+    } else {
+      reply =
+        activos === 0
+          ? `No hay turnos ${cuando.replace(/,$/, "")}.`
+          : `${capitalizar(cuando)} hay ${plural(activos, "turno", "turnos")}.${next ? ` El próximo es a las ${next.time}: ${next.patient}, ${next.practice}.` : ""}`;
+    }
+
+    const speak: VoiceSpeakLine[] = command.read
+      ? items
+          .filter((i) => i.status !== "cancelado")
+          .map((i) => ({ text: `${i.time.replace(" · ", ", a las ")}, ${i.patient}, ${i.practice}.`, step: items.indexOf(i) }))
+      : [];
+
+    return this.result(user, ctx, "done", reply, {
+      view: "turnos",
+      status: "idle",
+      agenda: { title, items: items.map(({ at: _at, ...item }) => item), nextIndex: next ? nextIndex : null },
+      speak,
+    });
+  }
+
   private async explain(user: RequestUser, ctx: Ctx, topic: keyof typeof EDUCATION): Promise<VoiceResult> {
     const content = EDUCATION[topic];
     const speak: VoiceSpeakLine[] = content.steps.map((s, step) => ({ text: `${s.title}. ${s.text}`, step }));
@@ -880,6 +1129,7 @@ export class VoiceService {
       pending?: VoiceCommand | null;
       radiography?: VoiceScene["radiography"];
       education?: VoiceScene["education"];
+      agenda?: VoiceScene["agenda"];
     } = {},
   ): Promise<VoiceResult> {
     const previous = this.bus.get(user.clinicId);
@@ -892,6 +1142,7 @@ export class VoiceService {
       step: options.step ?? null,
       radiography: options.radiography ?? null,
       education: options.education ?? null,
+      agenda: options.agenda ?? null,
       // Mantiene el consentimiento a la vista mientras no se cambie de pantalla.
       consent: view === "consentimiento" ? previous.consent : null,
       whatsapp: view === "whatsapp" ? previous.whatsapp : null,
