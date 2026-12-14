@@ -166,20 +166,52 @@ export function respuestaCorta(texto: string): "confirmar" | "cancelar" | null {
 
 const DIAS = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"] as const;
 
+/** Estado de turno nombrado en la frase: "confirmados", "sin confirmar", "faltaron"... */
+function estadoTurno(t: string) {
+  if (/\b(sin confirmar|no confirmad\w*|pendientes? de confirmar|falta confirmar|programad\w*)\b/.test(t)) return "programado" as const;
+  if (/\bconfirmad\w*\b/.test(t)) return "confirmado" as const;
+  if (/\b(en (?:la )?sala|sala de espera|esperando|llegaron|llego)\b/.test(t)) return "en_sala" as const;
+  if (/\b(en atencion|atendiendo|en el sillon|en consultorio)\b/.test(t)) return "en_atencion" as const;
+  if (/\b(atendid\w*|completad\w*|terminad\w*|ya vinieron)\b/.test(t)) return "completado" as const;
+  if (/\b(ausent\w*|faltaron|falto|no vinieron|no vino|no se presento)\b/.test(t)) return "ausente" as const;
+  if (/\bcancelad\w*\b/.test(t)) return "cancelado" as const;
+  return null;
+}
+
 /** "Mostrame los turnos de mañana", "¿quién sigue?", "¿cuándo vuelve?" */
 function leerTurnos(t: string): VoiceCommand | null {
   // Dar o mover un turno todavia se hace en la agenda, no por voz.
   if (/\b(agend(?:ale|ame|alo|ar)\w*|agenda (?:un |el |otro )?turno|dale un turno|sacale un turno|nuevo turno|reprogram\w+|cancel\w+ (?:el )?turno)\b/.test(t)) return null;
 
+  // "¿Y el que le sigue?", "¿y después?", "¿y el anterior?": relativo al ultimo nombrado.
+  // Solo frases cortas: "y despues manda el presupuesto" es otra cosa.
+  const corta = t.split(" ").length <= 6;
+  const after = corta && /\b(el que le sigue|que le sigue|el que viene despues|y despues|y luego|despues de (?:ese|esa|el|ella)|el de despues|el siguiente a ese|y el siguiente|(?:^|y )el otro$)/.test(t);
+  const before = corta && /\b(el anterior|y antes|el de antes|el que estaba antes|antes de (?:ese|esa))\b/.test(t);
+  if (after || before) return { intent: "turnos_ver", day: "hoy", mine: false, next: true, read: false, move: after ? 1 : -1, status: null };
+
   const next = /\b(quien sigue|quien viene|que sigue|quien es el (?:proximo|siguiente)|(?:proximo|siguiente) (?:paciente|turno))\b/.test(t);
-  const mine = /\b(de este paciente|del paciente|sus turnos|su (?:proximo )?turno|cuando vuelve|cuando (?:le )?toca|cuando tiene (?:turno|que volver))\b/.test(t);
-  const hablaDeTurnos = /\b(turnos?|agenda|citas?|pacientes de (?:hoy|manana))\b/.test(t);
+  // Todo lo que habla de cuando VUELVE el paciente es de su ficha, no de la agenda del dia.
+  const mine = /\b(de este paciente|del paciente|sus turnos|su (?:proximo |siguiente )?turno|vuelve|(?:tiene que|cuando|para) volver|regresa|le toca|tiene (?:turno|que venir))\b/.test(t);
+  const status = estadoTurno(t);
+  const hablaDeTurnos =
+    /\b(turnos?|agenda|citas?|pacientes de (?:hoy|manana))\b/.test(t) ||
+    // "¿Quiénes faltaron?", "¿quién está en sala?": preguntan por turnos sin nombrarlos.
+    (status !== null && /\b(quien\w*|cuantos|cuales|pacientes|mostrame|decime)\b/.test(t));
   if (!next && !mine && !hablaDeTurnos) return null;
 
   const day =
     /\bpasado manana\b/.test(t) ? "pasado" : /\bmanana\b/.test(t) ? "manana" : /\bayer\b/.test(t) ? "ayer" : (DIAS.find((d) => new RegExp(`\\b${d}\\b`).test(t)) ?? "hoy");
   const read = /\b(le[eo]|lee|leer|leeme|lea|decime|nombrame)\b/.test(t) && !next;
-  return { intent: "turnos_ver", day, mine, next: next && !mine, read };
+  return {
+    intent: "turnos_ver",
+    day,
+    mine,
+    next: next || (mine && /\b(siguiente|proximo|cuando)\b/.test(t)),
+    read,
+    move: 0,
+    status: mine ? null : status,
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -211,14 +243,14 @@ export function interpretar(texto: string): VoiceCommand {
     if (n) return { intent: "elegir", n };
   }
 
+  /* --- Turnos (antes que "volver" al inicio: "¿cuando tiene que volver?") ------------------------------------------------------- */
+  const turnos = leerTurnos(t);
+  if (turnos) return turnos;
+
   if (/\b(ayuda|que puedo decir|que sabes hacer|comandos)\b/.test(t)) return { intent: "ayuda" };
   if (/\b(inicio|pantalla principal|volver|limpiar pantalla|terminar consulta|cerrar paciente)\b/.test(t) && !/presupuesto|odontograma/.test(t)) {
     return { intent: "inicio" };
   }
-
-  /* --- Turnos ------------------------------------------------------- */
-  const turnos = leerTurnos(t);
-  if (turnos) return turnos;
 
   /* --- Presupuesto y consentimiento (antes que el odontograma: nombran practicas) --- */
   const hablaDePresupuesto = /\bpresupuest\w*/.test(t);

@@ -187,7 +187,7 @@ describe("comandos", () => {
 
   it("muestra los turnos", () => {
     const t = (x: string) => interpretar(x) as Record<string, unknown>;
-    assert.deepEqual(t("mostrame los turnos de hoy"), { intent: "turnos_ver", day: "hoy", mine: false, next: false, read: false });
+    assert.deepEqual(t("mostrame los turnos de hoy"), { intent: "turnos_ver", day: "hoy", mine: false, next: false, read: false, move: 0, status: null });
     assert.equal(t("turnos de mañana").day, "manana");
     assert.equal(t("la agenda del jueves").day, "jueves");
     assert.equal(t("¿quién sigue?").next, true);
@@ -195,5 +195,35 @@ describe("comandos", () => {
     assert.equal(t("¿cuándo vuelve el paciente?").mine, true);
     assert.equal(t("leé los turnos de hoy").read, true);
     assert.equal(interpretar("agendale un turno para mañana").intent, "desconocido");
+  });
+
+  it("recorre los turnos desde el ultimo nombrado", () => {
+    const m = (x: string) => (interpretar(x) as { move?: number }).move;
+    assert.equal(m("¿y el que le sigue?"), 1);
+    assert.equal(m("¿y después?"), 1);
+    assert.equal(m("y el otro"), 1);
+    assert.equal(m("¿y el anterior?"), -1);
+    assert.equal(m("¿quién sigue?"), 0);
+    assert.notEqual(interpretar("y después mandá el presupuesto por whatsapp").intent, "turnos_ver");
+  });
+
+  it("cuando vuelve el paciente es de su ficha, no de la agenda", () => {
+    const c = (x: string) => interpretar(x) as { intent: string; mine?: boolean; next?: boolean };
+    for (const x of ["¿cuál es el siguiente turno en el que tiene que volver?", "¿cuándo vuelve?", "¿cuándo le toca?", "su próximo turno", "¿cuándo tiene que volver el paciente?"]) {
+      assert.equal(c(x).mine, true, x);
+      assert.equal(c(x).next, true, x);
+    }
+    assert.equal(c("¿quién sigue?").mine, false);
+  });
+
+  it("filtra los turnos por estado", () => {
+    const st = (x: string) => (interpretar(x) as { status?: string | null }).status;
+    assert.equal(st("mostrame todos los turnos confirmados"), "confirmado");
+    assert.equal(st("los turnos sin confirmar de mañana"), "programado");
+    assert.equal(st("¿quiénes faltaron hoy?"), "ausente");
+    assert.equal(st("¿quién está en sala?"), "en_sala");
+    assert.equal(st("turnos cancelados"), "cancelado");
+    assert.equal(st("pacientes atendidos hoy"), "completado");
+    assert.equal(st("mostrame la agenda"), null);
   });
 });

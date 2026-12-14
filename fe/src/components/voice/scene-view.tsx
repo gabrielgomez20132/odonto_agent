@@ -281,7 +281,7 @@ const ESTADO_TURNO_STYLE: Record<string, string> = {
 function Turnos({ scene }: { scene: VoiceScene }) {
   const agenda = scene.agenda;
   const listRef = useRef<HTMLOListElement>(null);
-  const focus = scene.step ?? agenda?.nextIndex ?? null;
+  const focus = scene.step ?? agenda?.focusIndex ?? agenda?.nextIndex ?? null;
 
   // El que se esta leyendo (o el que sigue) siempre a la vista, aunque la lista sea larga.
   useEffect(() => {
@@ -299,7 +299,8 @@ function Turnos({ scene }: { scene: VoiceScene }) {
       ) : (
         <ol ref={listRef} className="grid max-h-[62svh] gap-2 overflow-y-auto pr-1">
           {agenda.items.map((item, index) => {
-            const reading = scene.step === index;
+            // Resaltado: el que se esta leyendo, o el ultimo que se nombro ("¿y el que le sigue?").
+            const reading = scene.step !== null ? scene.step === index : agenda.focusIndex === index && agenda.focusIndex !== agenda.nextIndex;
             const next = agenda.nextIndex === index;
             const done =
               item.status === "completado" ||

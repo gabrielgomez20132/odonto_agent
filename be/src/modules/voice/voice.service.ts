@@ -85,6 +85,25 @@ function addDays(date: Date, days: number): Date {
   return d;
 }
 
+const ESTADO_SINGULAR: Record<string, string> = {
+  programado: "sin confirmar",
+  confirmado: "confirmado",
+  en_sala: "en sala",
+  en_atencion: "en atención",
+  completado: "atendido",
+  ausente: "ausente",
+  cancelado: "cancelado",
+};
+const ESTADO_PLURAL: Record<string, string> = {
+  programado: "sin confirmar",
+  confirmado: "confirmados",
+  en_sala: "en sala",
+  en_atencion: "en atención",
+  completado: "atendidos",
+  ausente: "ausentes",
+  cancelado: "cancelados",
+};
+
 const DIA_SEMANA = ["domingo", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado"];
 
 /** Fecha del dia pedido: "mañana", "el jueves" (el proximo, o hoy si es jueves). */
@@ -921,6 +940,33 @@ export class VoiceService {
     ctx: Ctx,
     command: Extract<VoiceCommand, { intent: "turnos_ver" }>,
   ): Promise<VoiceResult> {
+    // "¿Y el que le sigue?": se recorre la lista que ya esta en la TV, sin volver a buscar.
+    if (command.move !== 0) {
+      const previous = this.bus.get(user.clinicId);
+      const shown = previous.view === "turnos" ? previous.agenda : null;
+      if (!shown || shown.items.length === 0) {
+        return this.say(user, ctx, "error", 'Primero pedime los turnos, por ejemplo: "mostrame la agenda".', { status: "error" });
+      }
+      let index = shown.focusIndex ?? shown.nextIndex ?? (command.move > 0 ? -1 : shown.items.length);
+      do index += command.move;
+      while (index >= 0 && index < shown.items.length && shown.items[index]!.status === "cancelado");
+
+      if (index < 0) return this.say(user, ctx, "done", "Ese es el primer turno de la lista.", { keepPatient: true });
+      if (index >= shown.items.length) return this.say(user, ctx, "done", "No hay más turnos después de ese.", { keepPatient: true });
+
+      const item = shown.items[index]!;
+      // En los turnos de un paciente se habla del dia; en la agenda del dia, de quien viene.
+      const delPaciente = shown.title.startsWith("Próximos turnos");
+      const reply = delPaciente
+        ? `${command.move > 0 ? "Después tiene turno" : "Antes tenía turno"} el ${item.time.replace(" · ", " a las ")}, ${item.practice}.`
+        : `${command.move > 0 ? "Después sigue" : "Antes estaba"} ${item.patient} a las ${item.time}, ${item.practice}${item.chair ? `, en ${item.chair}` : ""}.`;
+      return this.result(user, ctx, "done", reply, {
+        view: "turnos",
+        status: "idle",
+        agenda: { ...shown, focusIndex: index },
+      });
+    }
+
     const [clinic] = await this.db
       .select({ timezone: clinics.timezone })
       .from(clinics)
@@ -950,7 +996,8 @@ export class VoiceService {
       to = endOfDay(day);
       const fecha = new Intl.DateTimeFormat("es-AR", { timeZone, weekday: "long", day: "numeric", month: "long" }).format(day).replace(",", "");
       const rel = { hoy: "hoy", manana: "mañana", pasado: "pasado mañana", ayer: "ayer" }[command.day as string];
-      title = `Turnos ${rel ? `de ${rel} · ${fecha}` : `del ${fecha}`}`;
+      const filtro = command.status ? ` ${ESTADO_PLURAL[command.status]}` : "";
+      title = `Turnos${filtro} ${rel ? `de ${rel} · ${fecha}` : `del ${fecha}`}`;
       cuando = rel ? `${rel}, ${fecha},` : `el ${fecha}`;
     }
 
@@ -972,6 +1019,7 @@ export class VoiceService {
         and a.starts_at >= ${from}
         and a.starts_at <= ${to}
         ${command.mine ? sql`and a.patient_id = ${ctx.patientId} and a.status <> 'cancelado'` : sql``}
+        ${command.status ? sql`and a.status = ${command.status}` : sql``}
       order by a.starts_at
       limit ${command.mine ? 8 : 40}
     `);
@@ -1007,11 +1055,26 @@ export class VoiceService {
     const activos = items.filter((i) => i.status !== "cancelado").length;
     let reply: string;
     if (command.mine) {
-      reply = items.length === 0 ? `${patientName} no tiene turnos próximos.` : `${patientName} tiene ${plural(items.length, "turno próximo", "turnos próximos")}. El primero es el ${items[0]!.time.replace(" · ", " a las ")}.`;
+      const first = items[0];
+      reply = !first
+        ? `${patientName} no tiene turnos próximos.`
+        : command.next
+          ? `${patientName} vuelve el ${first.time.replace(" · ", " a las ")}, ${first.practice}.${items.length > 1 ? ` Tiene ${plural(items.length, "turno", "turnos")} en total.` : ""}`
+          : `${patientName} tiene ${plural(items.length, "turno próximo", "turnos próximos")}. El primero es el ${first.time.replace(" · ", " a las ")}.`;
     } else if (command.next) {
       reply = next
         ? `Sigue ${next.patient} a las ${next.time}, ${next.practice}${next.chair ? `, en ${next.chair}` : ""}.`
         : activos === 0 ? "No hay turnos para hoy." : "No queda nadie más por atender hoy.";
+    } else if (command.status) {
+      // Filtrado por estado: se cuentan todos los de ese estado (cancelados incluidos si se pidieron).
+      const unoOVarios = plural(items.length, `turno ${ESTADO_SINGULAR[command.status]}`, `turnos ${ESTADO_PLURAL[command.status]}`);
+      reply =
+        items.length === 0
+          ? `No hay turnos ${ESTADO_PLURAL[command.status]} ${cuando.replace(/,$/, "")}.`
+          : `${capitalizar(cuando)} hay ${unoOVarios}: ${items
+              .slice(0, 4)
+              .map((i) => `${i.patient} a las ${i.time}`)
+              .join(", ")}${items.length > 4 ? ` y ${items.length - 4} más` : ""}.`;
     } else {
       reply =
         activos === 0
@@ -1028,7 +1091,13 @@ export class VoiceService {
     return this.result(user, ctx, "done", reply, {
       view: "turnos",
       status: "idle",
-      agenda: { title, items: items.map(({ at: _at, ...item }) => item), nextIndex: next ? nextIndex : null },
+      agenda: {
+        title,
+        items: items.map(({ at: _at, ...item }) => item),
+        nextIndex: next ? nextIndex : null,
+        // "¿Quien sigue?" nombra al proximo: desde ahi cuenta "el que le sigue".
+        focusIndex: next ? nextIndex : null,
+      },
       speak,
     });
   }

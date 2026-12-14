@@ -47,6 +47,13 @@ export const voiceCommandSchema = z.discriminatedUnion("intent", [
     next: z.boolean(),
     /** "Leé los turnos": se leen uno por uno. */
     read: z.boolean(),
+    /** "¿Y el que le sigue?" (+1) o "¿y el anterior?" (-1): se mueve desde el ultimo nombrado. */
+    move: z.number().int().min(-1).max(1).default(0),
+    /** "Los turnos confirmados", "¿quiénes faltaron?": solo los de ese estado. */
+    status: z
+      .enum(["programado", "confirmado", "en_sala", "en_atencion", "completado", "ausente", "cancelado"])
+      .nullable()
+      .default(null),
   }),
   z.object({ intent: z.literal("inicio") }),
   z.object({ intent: z.literal("odontograma_ver") }),
@@ -165,7 +172,13 @@ export type VoiceScene = {
   consent: { id: string; title: string; signUrl: string; expiresAt: string; signed: boolean } | null;
   whatsapp: { to: string; what: string; simulated: boolean; sentAt: string } | null;
   /** Turnos a la vista: los del dia o los proximos del paciente. */
-  agenda: { title: string; items: VoiceAgendaItem[]; nextIndex: number | null } | null;
+  agenda: {
+    title: string;
+    items: VoiceAgendaItem[];
+    nextIndex: number | null;
+    /** El ultimo turno que se nombro ("sigue Sofia..."): desde ahi cuenta "el que le sigue". */
+    focusIndex: number | null;
+  } | null;
   updatedAt: string;
 };
 
