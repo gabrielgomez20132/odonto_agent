@@ -23,7 +23,7 @@ const PATIENT_IN_URL = /\/(?:pacientes|odontograma)\/([0-9a-f]{8}-[0-9a-f]{4}-[0
 
 const LABEL = {
   idle: "Micrófono apagado",
-  listening: "Escuchando…",
+  listening: "Te escucho…",
   processing: "Procesando…",
   confirm: "¿Confirmás?",
   saved: "Guardado",
@@ -70,8 +70,16 @@ export function VoiceDock({
   }
 
   const live = agent.listening || agent.armed;
-  const status = agent.armed && agent.status === "idle" ? "listening" : agent.status;
-  const statusText = !agent.listening && !agent.armed && status === "idle" ? LABEL.idle : LABEL[status];
+  const busy = agent.status === "processing" || agent.status === "saved" || agent.status === "error" || agent.status === "confirm";
+  const statusText = !live
+    ? LABEL.idle
+    : busy
+      ? LABEL[agent.status]
+      : agent.armed
+        ? LABEL.listening
+        : settings.wakeEnabled
+          ? `Decí “${settings.wakeWord || "odonto"}”`
+          : LABEL.idle;
 
   return (
     <div className={cn("fixed right-4 bottom-4 z-40 flex max-w-[calc(100vw-2rem)] flex-col items-end gap-2 print:hidden", className)}>
@@ -148,6 +156,21 @@ export function VoiceDock({
 
               <div className="flex items-start justify-between gap-3">
                 <div className="grid gap-0.5">
+                  <Label htmlFor="voz-conv">Conversación continua</Label>
+                  <span className="text-muted-foreground text-xs">
+                    Después de la palabra seguís dando órdenes sin repetirla. Se cierra sola tras un minuto sin hablar o
+                    al decir “listo”.
+                  </span>
+                </div>
+                <Switch
+                  id="voz-conv"
+                  checked={settings.conversation}
+                  onCheckedChange={(v) => update({ conversation: v })}
+                />
+              </div>
+
+              <div className="flex items-start justify-between gap-3">
+                <div className="grid gap-0.5">
                   <Label htmlFor="voz-auto">Guardar sin confirmar</Label>
                   <span className="text-muted-foreground text-xs">
                     Por defecto pregunta “¿Confirmás?” antes de escribir en la historia clínica.
@@ -171,12 +194,24 @@ export function VoiceDock({
 
               <p className="text-muted-foreground border-t pt-3 text-xs">
                 El reconocimiento de voz lo hace el navegador (Chrome o Edge) y el audio se procesa en los servidores de su
-                proveedor. Con la palabra de activación, lo que se dice antes de nombrarla no llega a este sistema.
+                proveedor. Con la palabra de activación, lo que se dice fuera de una conversación no llega a este sistema.
               </p>
             </div>
           </PopoverContent>
         </Popover>
 
+        {agent.armed && agent.status !== "processing" && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-9 rounded-full px-3 text-xs"
+            onClick={agent.endSession}
+            title="Terminar la conversación (o decí “listo”)"
+          >
+            Terminar
+          </Button>
+        )}
         <Button
           type="button"
           onClick={agent.toggle}

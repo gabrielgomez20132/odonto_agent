@@ -20,11 +20,13 @@ const MONEY = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS
 
 /** Un "guardado" o un error se quedan unos segundos y la pantalla vuelve a esperar. */
 const SETTLE_MS = 7000;
+const STALE_MS = 20000;
 
 export function effectiveStatus(scene: VoiceScene, now: number): VoiceStatus {
-  if ((scene.status === "saved" || scene.status === "error") && now - new Date(scene.updatedAt).getTime() > SETTLE_MS) {
-    return "idle";
-  }
+  const age = now - new Date(scene.updatedAt).getTime();
+  if ((scene.status === "saved" || scene.status === "error") && age > SETTLE_MS) return "idle";
+  // Red de seguridad: si algo corto la comunicacion, "Procesando" no queda para siempre.
+  if (scene.status === "processing" && age > STALE_MS) return "idle";
   return scene.status;
 }
 

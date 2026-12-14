@@ -112,8 +112,19 @@ export class VoiceService {
       autoConfirm: request.autoConfirm,
     };
 
+    // "Procesando" lo marca el servidor y no el navegador: si lo mandaba el
+    // navegador en otro pedido, podia llegar despues del resultado y la TV
+    // quedaba colgada en "Procesando".
+    const looksLikeCommand = interpretar(request.text).intent !== "desconocido";
+    if (looksLikeCommand) this.bus.patch(user.clinicId, { status: "processing", heard: request.text });
+
     try {
       const result = await this.handle(user, ctx, request);
+      // Lo que no era un comando (charla de fondo en modo conversacion) no
+      // cambia la TV.
+      if (result.outcome === "ignored" && !looksLikeCommand) {
+        return { ...result, scene: this.bus.get(user.clinicId) };
+      }
       // La escena guarda lo que se escucho, para que la TV lo muestre.
       this.bus.set(user.clinicId, { ...result.scene, heard: request.text });
       return { ...result, scene: this.bus.get(user.clinicId) };

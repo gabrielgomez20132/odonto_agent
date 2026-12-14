@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { VoiceCommand, VoiceResult, VoiceScene, VoiceStatus } from "@odonto/be/contract";
 import { speak, stopSpeaking } from "./speech";
-import { matchWake } from "./wake";
+import { matchWake, normalizeSpeech } from "./wake";
 
 export type VoiceSettings = {
   /** Con la palabra de activacion el micro queda escuchando; sin ella, solo se habla al tocar el boton. */
@@ -12,6 +12,11 @@ export type VoiceSettings = {
   /** Guardar sin pedir "si". Por defecto se confirma antes de escribir en la historia clinica. */
   autoConfirm: boolean;
   speakReplies: boolean;
+  /**
+   * Conversacion continua: despues de la palabra se siguen dando ordenes sin
+   * repetirla, hasta un rato sin hablar o hasta decir "listo".
+   */
+  conversation: boolean;
 };
 
 export const DEFAULT_SETTINGS: VoiceSettings = {
@@ -19,6 +24,7 @@ export const DEFAULT_SETTINGS: VoiceSettings = {
   wakeWord: "odonto",
   autoConfirm: false,
   speakReplies: true,
+  conversation: true,
 };
 
 const STORAGE_KEY = "odonto.voz";
@@ -74,6 +80,17 @@ const subscribeNever = () => () => undefined;
 const ARMED_MS = 9000;
 /** Despues de pedir confirmacion, un "si" suelto vale sin repetir la palabra. */
 const CONFIRM_MS = 14000;
+/** Conversacion continua: se cierra sola tras este rato sin ordenes. */
+export const SESSION_MS = 60000;
+/** Cuanto queda a la vista "Guardado" o el error antes de volver a escuchar. */
+const SETTLE_MS = 2500;
+
+/** Frases cortas que cierran la conversacion. */
+const CLOSING = /^(listo|gracias|chau|terminamos|termine|eso es todo|nada mas|basta|cerrar|apagate)( odonto| gracias)?$/;
+
+function isClosing(text: string): boolean {
+  return CLOSING.test(normalizeSpeech(text));
+}
 
 async function postJson<T>(url: string, body: unknown): Promise<{ ok: boolean; data: T | null }> {
   const response = await fetch(url, {
@@ -117,6 +134,9 @@ export function useVoiceAgent({
   const speakingRef = useRef(false);
   const oneShotRef = useRef(false);
   const lastInterimPost = useRef(0);
+  const settleTimer = useRef<number | null>(null);
+  /** Hasta cuando sigue abierta la conversacion (0: cerrada). */
+  const sessionUntil = useRef(0);
 
   const pendingRef = useRef<VoiceCommand | null>(null);
   const optionsRef = useRef<VoiceCommand[] | null>(null);
@@ -150,14 +170,17 @@ export function useVoiceAgent({
   }, []);
 
   const arm = useCallback(
-    (ms: number) => {
+    (ms: number, { quiet = false }: { quiet?: boolean } = {}) => {
       if (armTimer.current) window.clearTimeout(armTimer.current);
       armedRef.current = true;
       setArmed(true);
-      setStatus("listening");
-      postStatus({ status: "listening", heard: null });
+      if (!quiet) {
+        setStatus("listening");
+        postStatus({ status: "listening", heard: null });
+      }
       armTimer.current = window.setTimeout(() => {
         armedRef.current = false;
+        sessionUntil.current = 0;
         setArmed(false);
         setStatus("idle");
         postStatus({ status: "idle", heard: null });
@@ -167,6 +190,30 @@ export function useVoiceAgent({
     [postStatus],
   );
 
+  /** Abre (o estira) la conversacion continua, o la ventana corta si esta apagada. */
+  const openSession = useCallback(
+    (options?: { quiet?: boolean }) => {
+      if (settingsRef.current.conversation) {
+        sessionUntil.current = Date.now() + SESSION_MS;
+        arm(SESSION_MS, options);
+      } else {
+        arm(ARMED_MS, options);
+      }
+    },
+    [arm],
+  );
+
+  /** "Guardado" o el error quedan un momento y despues vuelve a escuchando o en espera. */
+  const settle = useCallback(() => {
+    if (settleTimer.current) window.clearTimeout(settleTimer.current);
+    settleTimer.current = window.setTimeout(() => {
+      if (busyRef.current) return;
+      const next = armedRef.current ? "listening" : "idle";
+      setStatus(next);
+      postStatus({ status: next });
+    }, SETTLE_MS);
+  }, [postStatus]);
+
   /* --- Hablar -------------------------------------------------------------- */
 
   const say = useCallback(async (text: string) => {
@@ -174,6 +221,8 @@ export function useVoiceAgent({
     speakingRef.current = true;
     try {
       await speak(text);
+    } catch {
+      // Si la voz del navegador falla, el comando ya se hizo: se sigue por pantalla.
     } finally {
       // El micro se hace eco de la propia voz: se ignora un instante mas.
       window.setTimeout(() => {
@@ -186,11 +235,16 @@ export function useVoiceAgent({
     async (text: string) => {
       if (busyRef.current) return;
       busyRef.current = true;
-      disarm();
+      // Si venia de una conversacion abierta, lo que no sea un comando se descarta en silencio.
+      const inSession = sessionUntil.current > Date.now();
+      if (armTimer.current) window.clearTimeout(armTimer.current);
+      armedRef.current = false;
+      if (settleTimer.current) window.clearTimeout(settleTimer.current);
       setError(null);
       setHeard(text);
       setStatus("processing");
-      postStatus({ status: "processing", heard: text });
+      // "Procesando" en la TV lo marca el servidor al recibir el comando.
+      let rearm: "session" | "confirm" | "resume" | null = null;
 
       try {
         const { ok, data } = await postJson<VoiceResult & { message?: string }>("/api/voz/comando", {
@@ -205,6 +259,17 @@ export function useVoiceAgent({
           const message = (data as { message?: string } | null)?.message ?? "No pude hacer eso.";
           setError(message);
           setStatus("error");
+          postStatus({ status: "idle" });
+          if (inSession) rearm = "resume";
+          return;
+        }
+
+        // Charla de fondo con la conversacion abierta: no se contesta ni se
+        // estira la conversacion.
+        if (data.outcome === "ignored" && inSession && !data.pending) {
+          setHeard(null);
+          setStatus("listening");
+          rearm = "resume";
           return;
         }
 
@@ -233,17 +298,41 @@ export function useVoiceAgent({
         }
 
         // Si quedo esperando un si o un numero, no hace falta repetir la palabra.
-        if (data.outcome === "confirm" || data.outcome === "clarify") arm(CONFIRM_MS);
+        if (data.outcome === "confirm" || data.outcome === "clarify") rearm = "confirm";
+        else if (settingsRef.current.conversation) rearm = "session";
       } catch {
         setError("No pude comunicarme con el servidor.");
         setStatus("error");
+        postStatus({ status: "idle" });
+        if (inSession) rearm = "resume";
       } finally {
         busyRef.current = false;
+        if (rearm === "confirm") {
+          if (settingsRef.current.conversation) openSession({ quiet: true });
+          else arm(CONFIRM_MS, { quiet: true });
+        } else if (rearm === "session") {
+          openSession({ quiet: true });
+        } else if (rearm === "resume") {
+          const left = sessionUntil.current - Date.now();
+          if (left > 1000) arm(left, { quiet: true });
+        }
+        settle();
         if (oneShotRef.current && !armedRef.current) stopRecognition();
       }
     },
-    [arm, disarm, postStatus, say],
+    [arm, openSession, postStatus, say, settle],
   );
+
+  /** Cierra la conversacion continua ("listo", "gracias"). */
+  const endSession = useCallback(() => {
+    sessionUntil.current = 0;
+    disarm();
+    setHeard(null);
+    setReply("Listo. Decí la palabra cuando me necesites.");
+    setStatus("idle");
+    postStatus({ status: "idle", heard: null });
+    if (oneShotRef.current) stopRecognition();
+  }, [disarm, postStatus]);
 
   const handleFinal = useCallback(
     (raw: string) => {
@@ -251,7 +340,15 @@ export function useVoiceAgent({
       if (!text || speakingRef.current || busyRef.current) return;
 
       if (armedRef.current) {
-        void send(text);
+        // "odonto, ..." dentro de la conversacion: se saca la palabra.
+        const wake = matchWake(text, settingsRef.current.wakeWord);
+        const command = wake ? wake.rest : text;
+        if (!command) return;
+        if (!pendingRef.current && !optionsRef.current && isClosing(command)) {
+          endSession();
+          return;
+        }
+        void send(command);
         return;
       }
 
@@ -260,10 +357,16 @@ export function useVoiceAgent({
       const wake = matchWake(text, settingsRef.current.wakeWord);
       if (!wake) return; // charla de fondo: se descarta, no sale del navegador
 
-      if (wake.rest.length >= 3) void send(wake.rest);
-      else arm(ARMED_MS);
+      if (wake.rest.length >= 3) {
+        // Se marca la conversacion abierta antes de mandar, asi el primer
+        // comando ya cuenta como parte de ella.
+        if (settingsRef.current.conversation) sessionUntil.current = Date.now() + SESSION_MS;
+        void send(wake.rest);
+      } else {
+        openSession();
+      }
     },
-    [arm, send],
+    [endSession, openSession, send],
   );
 
   /* --- Reconocimiento -------------------------------------------------------- */
@@ -350,6 +453,7 @@ export function useVoiceAgent({
 
     if (wantRunning.current) {
       stopRecognition();
+      sessionUntil.current = 0;
       disarm();
       stopSpeaking();
       setStatus("idle");
@@ -359,10 +463,11 @@ export function useVoiceAgent({
 
     if (!startRecognition()) return;
     if (!settingsRef.current.wakeEnabled) {
+      // Sin palabra: tocar el boton abre la conversacion directamente.
       oneShotRef.current = true;
-      arm(ARMED_MS);
+      openSession();
     }
-  }, [arm, disarm, postStatus, startRecognition]);
+  }, [disarm, openSession, postStatus, startRecognition]);
 
   /** Comando escrito: sirve para probar sin microfono. */
   const submitText = useCallback((text: string) => void send(text), [send]);
@@ -377,9 +482,10 @@ export function useVoiceAgent({
       }
       stopSpeaking();
       if (armTimer.current) window.clearTimeout(armTimer.current);
+      if (settleTimer.current) window.clearTimeout(settleTimer.current);
     },
     [],
   );
 
-  return { supported, listening, armed, status, heard, reply, error, toggle, submitText };
+  return { supported, listening, armed, status, heard, reply, error, toggle, submitText, endSession };
 }

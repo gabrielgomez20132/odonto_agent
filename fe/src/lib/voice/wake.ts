@@ -19,13 +19,19 @@ export function matchWake(text: string, wakeWord: string): { rest: string } | nu
   const wake = normalizeSpeech(wakeWord);
   if (!wake) return null;
 
-  const heard = normalizeSpeech(text);
-  const index = heard.indexOf(wake);
-  if (index >= 0) return { rest: heard.slice(index + wake.length).trim() };
+  // Tiene que ser la palabra entera: "odontograma" no activa "odonto".
+  const words = normalizeSpeech(text).split(" ").filter(Boolean);
+  const wakeWords = wake.split(" ");
+  const compactWake = wake.replace(/\s/g, "");
 
-  // "o donto" suena igual que "odonto": se compara tambien sin espacios.
-  const compact = (s: string) => s.replace(/\s/g, "");
-  if (compact(heard).includes(compact(wake))) return { rest: "" };
-
+  for (let i = 0; i < words.length; i++) {
+    if (words.slice(i, i + wakeWords.length).join(" ") === wake) {
+      return { rest: words.slice(i + wakeWords.length).join(" ") };
+    }
+    // "o donto" suena igual que "odonto": se juntan dos o tres palabras seguidas.
+    for (let n = 2; n <= 3 && i + n <= words.length; n++) {
+      if (words.slice(i, i + n).join("") === compactWake) return { rest: words.slice(i + n).join(" ") };
+    }
+  }
   return null;
 }
