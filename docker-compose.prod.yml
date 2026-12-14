@@ -1,0 +1,266 @@
+# ---------------------------------------------------------------------------
+# Produccion. En el servidor:
+#
+#   cp .env.prod.example .env.prod    y completa los secretos
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+#
+# Las migraciones se aplican solas antes de que arranque la API.
+# Nginx termina TLS con los certificados que montes desde el host.
+# ---------------------------------------------------------------------------
+
+name: odonto-prod
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: always
+    logging: *logging
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Volcados de respaldo: pg_dump escribe aca desde el propio contenedor.
+      - ./backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Sin `ports`: la base solo es alcanzable desde la red interna de compose.
+
+  redis:
+    image: redis:7-alpine
+    restart: always
+    logging: *logging
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Corre una sola vez, aplica lo pendiente y termina. Si falla, la API no arranca.
+  migrate:
+    image: ${IMAGE_PREFIX:-odonto}/api:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: be/Dockerfile
+      target: runner
+    command: ["node", "be/dist/database/migrate.js"]
+    restart: "no"
+    logging: *logging
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      SERVICE_JWT_SECRET: ${SERVICE_JWT_SECRET}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    image: ${IMAGE_PREFIX:-odonto}/api:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: be/Dockerfile
+      target: runner
+    restart: always
+    logging: *logging
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-20}
+      REDIS_URL: redis://redis:6379
+      SERVICE_JWT_SECRET: ${SERVICE_JWT_SECRET}
+      SERVICE_JWT_ISSUER: ${SERVICE_JWT_ISSUER:-odonto-fe}
+      SERVICE_JWT_AUDIENCE: ${SERVICE_JWT_AUDIENCE:-odonto-be}
+      CORS_ORIGINS: https://${APP_DOMAIN}
+      # La documentacion revela toda la superficie de la API: apagada por defecto.
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      # Los consentimientos firmados son documentos legales: viven en un
+      # volumen, no en la capa efimera del contenedor. El respaldo los incluye
+      # como un .tar aparte del dump: con el dump solo, se pierden todos.
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      STORAGE_LOCAL_DIR: /app/storage
+      # Calendario: los tokens de Google se guardan cifrados con ENCRYPTION_KEY.
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY}
+      CALENDAR_DRIVER: ${CALENDAR_DRIVER:-simulado}
+      CALENDAR_WORKER_ENABLED: ${CALENDAR_WORKER_ENABLED:-true}
+      CALENDAR_WORKER_INTERVAL_SEC: ${CALENDAR_WORKER_INTERVAL_SEC:-60}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      # Recordatorios por WhatsApp.
+      REMINDERS_DRIVER: ${REMINDERS_DRIVER:-simulado}
+      # Asistente de WhatsApp: contesta y agenda solo.
+      BOT_ENABLED: ${BOT_ENABLED:-true}
+      BOT_INTENT_DRIVER: ${BOT_INTENT_DRIVER:-reglas}
+      BOT_INTENT_API_KEY: ${BOT_INTENT_API_KEY:-}
+      BOT_INTENT_MODEL: ${BOT_INTENT_MODEL:-claude-3-5-haiku-latest}
+      REMINDERS_WORKER_ENABLED: ${REMINDERS_WORKER_ENABLED:-true}
+      REMINDERS_WORKER_INTERVAL_SEC: ${REMINDERS_WORKER_INTERVAL_SEC:-60}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN:-}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+    volumes:
+      - storage:/app/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: ${IMAGE_PREFIX:-odonto}/web:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: fe/Dockerfile
+      target: runner
+    restart: always
+    logging: *logging
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+      API_URL: http://api:4000/api/v1
+      AUTH_SECRET: ${AUTH_SECRET}
+      AUTH_URL: https://${APP_DOMAIN}
+      AUTH_TRUST_HOST: "true"
+      SERVICE_JWT_SECRET: ${SERVICE_JWT_SECRET}
+      SERVICE_JWT_ISSUER: ${SERVICE_JWT_ISSUER:-odonto-fe}
+      SERVICE_JWT_AUDIENCE: ${SERVICE_JWT_AUDIENCE:-odonto-be}
+      # La web hace el ida y vuelta de OAuth; los tokens los guarda la API.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+    depends_on:
+      api:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: always
+    logging: *logging
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+    volumes:
+      # La plantilla se renderiza al arrancar reemplazando ${APP_DOMAIN}.
+      - ./docker/nginx/templates:/etc/nginx/templates:ro
+      - ./docker/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      # Certificados del host. Con certbot suele ser /etc/letsencrypt.
+      - ${TLS_CERT_DIR:-./docker/nginx/certs}:/etc/nginx/certs:ro
+      # Carpeta para el desafio HTTP-01 si renovas con certbot --webroot.
+      - ./docker/nginx/acme:/var/www/acme:ro
+    depends_on:
+      web:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  # Respaldo manual de la base:
+  #   docker compose -f docker-compose.prod.yml --profile backup run --rm backup
+  # Respalda las DOS cosas que hacen falta para volver: la base y el disco con
+  # las radiografias, las fotos clinicas y los consentimientos firmados.
+  #
+  # Restaurar solo la base deja el sistema mintiendo: la ficha sigue listando
+  # los estudios, pero al abrirlos no hay nada. Los dos archivos llevan la misma
+  # marca de tiempo a proposito: van juntos o no sirven.
+  backup:
+    profiles: ["backup"]
+    image: postgres:16-alpine
+    restart: "no"
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./backups:/backups
+      - storage:/storage:ro
+    entrypoint:
+      - sh
+      - -c
+      - >
+        set -e;
+        STAMP=$$(date +%Y%m%d-%H%M%S);
+        pg_dump -h postgres -U ${POSTGRES_USER} -d ${POSTGRES_DB} -Fc
+        -f /backups/odonto-$$STAMP.dump;
+        tar -cf /backups/storage-$$STAMP.tar -C /storage .;
+        echo "Respaldo listo en ./backups:";
+        ls -lh /backups/odonto-$$STAMP.dump /backups/storage-$$STAMP.tar
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Vuelta atras. Se le pasa la marca de tiempo del respaldo:
+  #   docker compose -f docker-compose.prod.yml --env-file .env.prod \
+  #     --profile restore run --rm -e STAMP=20260914-1530 restore
+  #
+  # Pisa la base y el disco con lo que haya en el respaldo. No se corre sin
+  # querer: hay que nombrar el respaldo a mano.
+  restore:
+    profiles: ["restore"]
+    image: postgres:16-alpine
+    restart: "no"
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      STAMP: ${STAMP:-}
+    volumes:
+      - ./backups:/backups:ro
+      - storage:/storage
+    entrypoint:
+      - sh
+      - -c
+      - >
+        set -e;
+        if [ -z "$$STAMP" ]; then
+          echo "Falta STAMP. Respaldos disponibles:";
+          ls /backups;
+          exit 1;
+        fi;
+        echo "Restaurando la base...";
+        psql -h postgres -U ${POSTGRES_USER} -d postgres
+        -c "drop database if exists ${POSTGRES_DB} with (force)"
+        -c "create database ${POSTGRES_DB} owner ${POSTGRES_USER}";
+        pg_restore -h postgres -U ${POSTGRES_USER} -d ${POSTGRES_DB}
+        --no-owner --no-privileges /backups/odonto-$$STAMP.dump;
+        echo "Restaurando las imagenes y los consentimientos...";
+        rm -rf /storage/*;
+        tar -xf /backups/storage-$$STAMP.tar -C /storage;
+        echo "Listo. Levanta la aplicacion: docker compose -f docker-compose.prod.yml up -d"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Datos de ejemplo. Nunca en una base con datos reales.
+  seed:
+    profiles: ["seed"]
+    image: ${IMAGE_PREFIX:-odonto}/api:${IMAGE_TAG:-latest}
+    command: ["node", "be/dist/database/seed.js"]
+    restart: "no"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      SERVICE_JWT_SECRET: ${SERVICE_JWT_SECRET}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@odonto.local}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-admin1234}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
+  storage:

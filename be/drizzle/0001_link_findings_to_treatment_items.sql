@@ -1,0 +1,1 @@
+ALTER TABLE "tooth_findings" ADD COLUMN "treatment_item_id" uuid;

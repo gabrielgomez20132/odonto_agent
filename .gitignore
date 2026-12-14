@@ -1,0 +1,39 @@
+node_modules/
+.next/
+out/
+build/
+dist/
+*.tsbuildinfo
+next-env.d.ts
+
+.env
+.env.prod
+.env.local
+.env.*.local
+!.env.example
+!.env.prod.example
+
+storage/
+uploads/
+
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+.vscode/
+.idea/
+coverage/
+
+# artefacto temporal de verificacion
+.verify.tar.gz
+
+# respaldos y certificados: nunca al repositorio
+backups/*
+!backups/.gitkeep
+docker/nginx/certs/*
+!docker/nginx/certs/.gitkeep
+docker/nginx/acme/*
+!docker/nginx/acme/.gitkeep
+
+# capturas de pantalla generadas por Claude
+Claude outputs/

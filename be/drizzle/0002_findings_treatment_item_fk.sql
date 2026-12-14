@@ -1,0 +1,1 @@
+ALTER TABLE "tooth_findings" ADD CONSTRAINT "tooth_findings_treatment_item_id_treatment_items_id_fk" FOREIGN KEY ("treatment_item_id") REFERENCES "public"."treatment_items"("id") ON DELETE set null ON UPDATE no action;

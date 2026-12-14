@@ -1,0 +1,31 @@
+# Se construye desde la raiz del monorepo: todo lo que no sea codigo fuente
+# alarga el build y engorda las capas.
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+**/*.tsbuildinfo
+
+.git
+.gitignore
+.github
+
+.env
+.env.*
+!.env.example
+
+docker/
+docker-compose*.yml
+**/Dockerfile
+.dockerignore
+
+*.md
+!be/drizzle/**/*.sql
+
+storage/
+uploads/
+**/coverage
+**/.vscode
+**/.idea
+**/*.log
+.verify.tar.gz

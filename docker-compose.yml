@@ -1,0 +1,167 @@
+# ---------------------------------------------------------------------------
+# Desarrollo: todo en contenedores, con el codigo montado y recarga automatica.
+#
+#   docker compose up            levanta base, cache, API y web
+#   docker compose --profile seed run --rm seed    carga datos de ejemplo
+#   docker compose down          apaga (los datos quedan en el volumen)
+#   docker compose down -v       apaga y BORRA la base
+#
+# Para produccion usa docker-compose.prod.yml.
+# ---------------------------------------------------------------------------
+
+name: odonto
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-odonto}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-odonto}
+      POSTGRES_DB: ${POSTGRES_DB:-odonto}
+    ports:
+      # Publicado para poder conectar Drizzle Studio o DBeaver desde el host.
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-odonto} -d ${POSTGRES_DB:-odonto}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Aplica las migraciones pendientes y termina. La API espera a que salga bien.
+  migrate:
+    build:
+      context: .
+      dockerfile: be/Dockerfile
+      target: dev
+    command: ["npm", "run", "migrate", "-w", "@odonto/be"]
+    environment:
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-odonto}:${POSTGRES_PASSWORD:-odonto}@postgres:5432/${POSTGRES_DB:-odonto}
+    volumes:
+      - ./be:/app/be
+      - /app/be/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build:
+      context: .
+      dockerfile: be/Dockerfile
+      target: dev
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      # Sin esto el contenedor corre en UTC y un turno cargado a las 16:20 se
+      # guarda como 16:20Z, que en el navegador de Buenos Aires se lee 13:20.
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+      # Dentro de la red de compose los servicios se llaman por su nombre.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-odonto}:${POSTGRES_PASSWORD:-odonto}@postgres:5432/${POSTGRES_DB:-odonto}
+      REDIS_URL: redis://redis:6379
+      CORS_ORIGINS: http://localhost:3000
+      SWAGGER_ENABLED: "true"
+      # Consentimientos firmados y, mas adelante, imagenes.
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_DIR: /app/storage
+      # Calendario de los profesionales.
+      CALENDAR_DRIVER: ${CALENDAR_DRIVER:-simulado}
+      CALENDAR_WORKER_ENABLED: ${CALENDAR_WORKER_ENABLED:-true}
+      # Recordatorios al celular del paciente.
+      REMINDERS_DRIVER: ${REMINDERS_DRIVER:-simulado}
+      # Asistente de WhatsApp: contesta y agenda solo.
+      BOT_ENABLED: ${BOT_ENABLED:-true}
+      BOT_INTENT_DRIVER: ${BOT_INTENT_DRIVER:-reglas}
+      BOT_INTENT_API_KEY: ${BOT_INTENT_API_KEY:-}
+      BOT_INTENT_MODEL: ${BOT_INTENT_MODEL:-claude-3-5-haiku-latest}
+      REMINDERS_WORKER_ENABLED: ${REMINDERS_WORKER_ENABLED:-true}
+    ports:
+      - "${API_PORT:-4000}:4000"
+    volumes:
+      - ./be:/app/be
+      - storage:/app/storage
+      # Volumen anonimo: conserva los node_modules de la imagen y evita que el
+      # bind mount los tape con los de Windows.
+      - /app/be/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build:
+      context: .
+      dockerfile: fe/Dockerfile
+      target: dev
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+      # La web llama a la API siempre desde el servidor, nunca desde el
+      # navegador, asi que usa el nombre del servicio y no hay CORS de por medio.
+      API_URL: http://api:4000/api/v1
+      AUTH_URL: http://localhost:3000
+      AUTH_TRUST_HOST: "true"
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    volumes:
+      - ./fe:/app/fe
+      - ./be/src/contract:/app/be/src/contract:ro
+      - /app/fe/node_modules
+      - /app/fe/.next
+    depends_on:
+      api:
+        condition: service_started
+
+  # Datos de ejemplo. No corre solo: se pide a mano para no duplicar datos.
+  #   docker compose --profile seed run --rm seed
+  seed:
+    profiles: ["seed"]
+    build:
+      context: .
+      dockerfile: be/Dockerfile
+      target: dev
+    command: ["npm", "run", "seed", "-w", "@odonto/be"]
+    env_file:
+      - .env
+    environment:
+      TZ: ${TZ:-America/Argentina/Buenos_Aires}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-odonto}:${POSTGRES_PASSWORD:-odonto}@postgres:5432/${POSTGRES_DB:-odonto}
+    volumes:
+      - ./be:/app/be
+      - /app/be/node_modules
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  pgdata:
+  redisdata:
+  storage:

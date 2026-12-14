@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*.ts"],
+  "comment": "migrate y seed se compilan porque los contenedores de Docker los corren con node, sin tsx.",
+  "exclude": [
+    "node_modules",
+    "dist",
+    "drizzle",
+    "drizzle.config.ts",
+    "**/*.spec.ts",
+    "src/database/reset.ts"
+  ]
+}

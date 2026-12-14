@@ -1,0 +1,47 @@
+{
+  "name": "odonto",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "be",
+    "fe"
+  ],
+  "scripts": {
+    "dev": "npm-run-all --parallel dev:be dev:fe",
+    "dev:be": "npm run dev -w @odonto/be",
+    "dev:fe": "npm run dev -w @odonto/fe",
+    "build": "npm run build -w @odonto/be && npm run build -w @odonto/fe",
+    "start": "npm-run-all --parallel start:be start:fe",
+    "start:be": "npm run start -w @odonto/be",
+    "start:fe": "npm run start -w @odonto/fe",
+    "lint": "npm run lint -w @odonto/fe",
+    "typecheck": "npm run typecheck -w @odonto/be && npm run typecheck -w @odonto/fe",
+    "db:up": "docker compose up -d postgres redis",
+    "db:down": "docker compose stop postgres redis",
+    "db:generate": "npm run generate -w @odonto/be",
+    "db:migrate": "npm run migrate -w @odonto/be",
+    "db:push": "npm run push -w @odonto/be",
+    "db:studio": "npm run studio -w @odonto/be",
+    "db:seed": "npm run seed -w @odonto/be",
+    "db:reset": "npm run reset -w @odonto/be",
+    "test:api": "npm run test:api -w @odonto/be",
+    "docker:up": "docker compose up --build",
+    "docker:up:d": "docker compose up -d --build",
+    "docker:down": "docker compose down",
+    "docker:reset": "docker compose down -v",
+    "docker:logs": "docker compose logs -f api web",
+    "docker:seed": "docker compose --profile seed run --rm seed",
+    "docker:psql": "docker compose exec postgres psql -U odonto -d odonto",
+    "prod:up": "docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build",
+    "prod:down": "docker compose -f docker-compose.prod.yml --env-file .env.prod down",
+    "prod:logs": "docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f api web nginx",
+    "prod:seed": "docker compose -f docker-compose.prod.yml --env-file .env.prod --profile seed run --rm seed",
+    "prod:backup": "docker compose -f docker-compose.prod.yml --env-file .env.prod --profile backup run --rm backup"
+  },
+  "devDependencies": {
+    "npm-run-all2": "^8.0.4"
+  },
+  "engines": {
+    "node": ">=20.11"
+  }
+}
