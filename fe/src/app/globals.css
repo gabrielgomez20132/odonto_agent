@@ -167,6 +167,15 @@
     @apply border-border outline-ring/50;
   }
 
+  /*
+   * Responsive: por defecto un item de grid no se achica por debajo de su
+   * contenido, asi que una tabla ancha o un texto largo estiran toda la pagina
+   * en el celular. Con esto cada tabla hace scroll dentro de su tarjeta.
+   */
+  .grid > *:not(table *) {
+    min-width: 0;
+  }
+
   body {
     @apply bg-background text-foreground;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";

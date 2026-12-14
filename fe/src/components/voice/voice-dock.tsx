@@ -182,7 +182,8 @@ export function VoiceDock({
           onClick={agent.toggle}
           disabled={!agent.supported}
           variant={live ? "default" : "secondary"}
-          className={cn("h-9 gap-2 rounded-full px-4", agent.armed && "ring-primary/40 ring-4")}
+          className={cn("h-9 gap-2 rounded-full px-3 sm:px-4", agent.armed && "ring-primary/40 ring-4")}
+          aria-label={agent.supported ? statusText : "Sin micrófono"}
           aria-pressed={agent.listening}
           title={agent.supported ? undefined : "Este navegador no tiene reconocimiento de voz. Usá Chrome o Edge."}
         >
@@ -193,7 +194,7 @@ export function VoiceDock({
           ) : (
             <MicOff className="size-4" />
           )}
-          <span className="text-sm">{agent.supported ? statusText : "Sin micrófono"}</span>
+          <span className="hidden text-sm sm:inline">{agent.supported ? statusText : "Sin micrófono"}</span>
         </Button>
       </div>
     </div>

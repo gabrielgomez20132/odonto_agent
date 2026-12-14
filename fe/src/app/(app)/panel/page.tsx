@@ -100,8 +100,8 @@ export default async function PanelPage() {
           )}
         </section>
 
-        <div className="grid gap-6 xl:grid-cols-[1fr_22rem]">
-          <div className="grid content-start gap-6">
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="grid min-w-0 content-start gap-6">
             {month && (
               <section className="grid gap-3 sm:grid-cols-3">
                 <StatCard
@@ -153,7 +153,7 @@ export default async function PanelPage() {
                   </CardContent>
                 </Card>
 
-                <div className="grid gap-6 lg:grid-cols-2">
+                <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
                   <Card>
                     <CardHeader>
                       <CardTitle className="text-base">Produccion por odontologo</CardTitle>
@@ -207,8 +207,8 @@ export default async function PanelPage() {
                         <p className="text-muted-foreground text-sm">Sin practicas registradas.</p>
                       )}
                       {topPractices.map((practice) => (
-                        <div key={practice.name} className="flex items-center justify-between gap-2 text-sm">
-                          <span className="min-w-0 truncate">{practice.name}</span>
+                        <div key={practice.name} className="flex items-start justify-between gap-3 text-sm">
+                          <span className="min-w-0 flex-1 leading-snug">{practice.name}</span>
                           <span className="flex shrink-0 items-center gap-2">
                             <Badge variant="secondary">{formatNumber(practice.total)}</Badge>
                             <span className="text-muted-foreground tabular-nums">{formatCurrency(practice.amount)}</span>
