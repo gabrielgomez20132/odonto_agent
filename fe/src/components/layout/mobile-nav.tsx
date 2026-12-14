@@ -5,9 +5,18 @@ import { Menu, Stethoscope } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { SidebarNav } from "./sidebar-nav";
+import type { RolePermissions } from "@odonto/be/contract";
 import type { UserRole } from "@/types/next-auth";
 
-export function MobileNav({ role, clinicName }: { role: UserRole; clinicName: string }) {
+export function MobileNav({
+  role,
+  permissions,
+  clinicName,
+}: {
+  role: UserRole;
+  permissions: RolePermissions;
+  clinicName: string;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -27,7 +36,7 @@ export function MobileNav({ role, clinicName }: { role: UserRole; clinicName: st
             {clinicName}
           </SheetTitle>
         </SheetHeader>
-        <SidebarNav role={role} onNavigate={() => setOpen(false)} />
+        <SidebarNav role={role} permissions={permissions} onNavigate={() => setOpen(false)} />
       </SheetContent>
     </Sheet>
   );

@@ -1,3 +1,5 @@
+/* eslint-disable */
+// Copia sin cambios de qrcode-generator 1.4.4 (MIT); no se lintea.
 //---------------------------------------------------------------------
 //
 // QR Code Generator for JavaScript

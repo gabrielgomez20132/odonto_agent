@@ -5,6 +5,7 @@ import { Gallery } from "@/components/files/gallery";
 import { getGallery } from "@/server/files";
 import { getPatient } from "@/server/patients";
 import { requireUser } from "@/server/session";
+import { requirePermission } from "@/server/permissions";
 
 export const metadata: Metadata = { title: "Imagenes" };
 
@@ -17,6 +18,7 @@ export default async function ImagesPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await requirePermission("imagenes");
   await requireUser();
   const raw = await searchParams;
 

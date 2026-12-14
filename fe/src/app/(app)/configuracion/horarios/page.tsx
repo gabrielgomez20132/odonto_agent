@@ -6,12 +6,12 @@ import { ScheduleBlocksManager } from "@/components/org/schedule-blocks-manager"
 import { WorkingHoursManager } from "@/components/org/working-hours-manager";
 import { Button } from "@/components/ui/button";
 import { getSchedule } from "@/server/schedule";
-import { requireRole } from "@/server/session";
+import { requirePermission } from "@/server/permissions";
 
 export const metadata: Metadata = { title: "Horarios" };
 
 export default async function HorariosPage() {
-  await requireRole("admin");
+  await requirePermission("configuracion");
   const page = await getSchedule();
 
   return (

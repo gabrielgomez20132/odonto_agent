@@ -16,3 +16,4 @@ export * from "./calendar";
 export * from "./reminders";
 export * from "./files";
 export * from "./voice";
+export * from "./permissions";

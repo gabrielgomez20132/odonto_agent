@@ -9,6 +9,7 @@ import { age, displayName } from "@/lib/format";
 import { getClinicContext } from "@/server/clinic";
 import { getOdontogram, getPerioExam, getPerioExams } from "@/server/odontogram";
 import { getPatient } from "@/server/patients";
+import { requirePermission } from "@/server/permissions";
 
 export async function generateMetadata({
   params,
@@ -27,6 +28,7 @@ export default async function OdontogramPage({
   params: Promise<{ patientId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await requirePermission("odontograma");
   const [{ patientId }, query] = await Promise.all([params, searchParams]);
 
   const patient = await getPatient(patientId);

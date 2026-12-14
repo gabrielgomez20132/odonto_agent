@@ -4,10 +4,12 @@ import { PageHeader } from "@/components/page-header";
 import { PatientForm } from "@/components/patients/patient-form";
 import { displayName } from "@/lib/format";
 import { getPatient } from "@/server/patients";
+import { requirePermission } from "@/server/permissions";
 
 export const metadata: Metadata = { title: "Editar paciente" };
 
 export default async function EditPatientPage({ params }: { params: Promise<{ id: string }> }) {
+  await requirePermission("pacientes", "editar");
   const { id } = await params;
   const patient = await getPatient(id);
   if (!patient) notFound();

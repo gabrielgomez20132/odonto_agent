@@ -20,8 +20,8 @@ import {
   type SlotQuery,
   type WorkingHoursValues,
 } from "../../contract";
+import { RequirePermission } from "../../common/decorators/permission.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
-import { MinRole } from "../../common/decorators/roles.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
 import type { RequestUser } from "../../common/types";
 import { ScheduleService } from "./schedule.service";
@@ -32,7 +32,7 @@ import { ScheduleService } from "./schedule.service";
  */
 @ApiTags("agenda")
 @ApiBearerAuth("service-token")
-@MinRole("admin")
+@RequirePermission("configuracion")
 @Controller()
 export class ScheduleController {
   constructor(private readonly schedule: ScheduleService) {}
@@ -43,14 +43,14 @@ export class ScheduleController {
     return this.schedule.page(user.clinicId);
   }
 
-  @MinRole("recepcion")
+  @RequirePermission("agenda")
   @Get("slots")
   @ApiOperation({ summary: "Huecos libres reales, listos para agendar" })
   slots(@CurrentUser() user: RequestUser, @Query(zodBody(slotQuerySchema)) query: SlotQuery) {
     return this.schedule.findSlots(user.clinicId, query);
   }
 
-  @MinRole("recepcion")
+  @RequirePermission("agenda")
   @Get("schedule-blocks")
   @ApiOperation({ summary: "Bloqueos de agenda" })
   blocks(@CurrentUser() user: RequestUser) {

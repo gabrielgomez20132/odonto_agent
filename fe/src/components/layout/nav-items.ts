@@ -9,6 +9,7 @@ import {
   SmilePlus,
   Users,
 } from "lucide-react";
+import type { PermissionModule } from "@odonto/be/contract";
 import type { UserRole } from "@/types/next-auth";
 
 export type NavItem = {
@@ -18,6 +19,8 @@ export type NavItem = {
   /** Rol minimo necesario para ver la seccion. */
   minRole?: UserRole;
   description: string;
+  /** Seccion de Roles y permisos que decide si se muestra. */
+  module?: PermissionModule;
   /** Seccion del menu en la que aparece. */
   group: NavGroup;
 };
@@ -40,6 +43,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/agenda",
+    module: "agenda",
     group: "Consultorio",
     label: "Agenda",
     icon: CalendarDays,
@@ -47,6 +51,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/pacientes",
+    module: "pacientes",
     group: "Consultorio",
     label: "Pacientes",
     icon: Users,
@@ -54,6 +59,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/caja",
+    module: "caja",
     group: "Gestion",
     label: "Caja",
     icon: Banknote,
@@ -61,6 +67,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/odontograma",
+    module: "odontograma",
     group: "Consultorio",
     label: "Odontograma",
     icon: SmilePlus,
@@ -68,6 +75,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/imagenes",
+    module: "imagenes",
     group: "Consultorio",
     label: "Imagenes",
     icon: Images,
@@ -75,6 +83,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/recordatorios",
+    module: "recordatorios",
     group: "Comunicacion",
     label: "Recordatorios",
     icon: MessageSquareText,
@@ -82,6 +91,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/asistente",
+    module: "asistente",
     group: "Comunicacion",
     label: "Asistente",
     icon: Bot,
@@ -89,10 +99,10 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     href: "/configuracion",
+    module: "configuracion",
     group: "Gestion",
     label: "Configuracion",
     icon: Settings,
-    minRole: "admin",
     description: "Sedes, sillones, profesionales y practicas",
   },
 ];

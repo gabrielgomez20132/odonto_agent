@@ -4,6 +4,7 @@ import { AgendaShell, type GroupBy } from "@/components/agenda/agenda-shell";
 import { rangeFor, type AgendaMode } from "@/lib/agenda";
 import { getActiveLocation, getChairs, getClinic, getLocations, getPractices, getProfessionals } from "@/server/clinic";
 import { getAgendaAppointments } from "@/server/appointments";
+import { requirePermission } from "@/server/permissions";
 
 export const metadata: Metadata = { title: "Agenda" };
 
@@ -14,6 +15,7 @@ export default async function AgendaPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await requirePermission("agenda");
   const raw = await searchParams;
   const pick = (key: string) => (typeof raw[key] === "string" ? (raw[key] as string) : undefined);
 

@@ -5,12 +5,12 @@ import { PageHeader } from "@/components/page-header";
 import { PracticesManager } from "@/components/catalog/practices-manager";
 import { Button } from "@/components/ui/button";
 import { getPractices } from "@/server/catalog";
-import { requireRole } from "@/server/session";
+import { requirePermission } from "@/server/permissions";
 
 export const metadata: Metadata = { title: "Nomenclador" };
 
 export default async function NomencladorPage() {
-  await requireRole("admin");
+  await requirePermission("configuracion");
   const practices = await getPractices({ includeInactive: true });
 
   return (

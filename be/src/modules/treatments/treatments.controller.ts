@@ -25,6 +25,7 @@ import {
   type PlanUpdateValues,
   type PlanValues,
 } from "../../contract";
+import { RequirePermission } from "../../common/decorators/permission.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
 import type { RequestUser } from "../../common/types";
@@ -37,6 +38,7 @@ const priceQuery = z.object({
 
 @ApiTags("tratamientos")
 @ApiBearerAuth("service-token")
+@RequirePermission("pacientes")
 @Controller()
 export class TreatmentsController {
   constructor(private readonly treatments: TreatmentsService) {}

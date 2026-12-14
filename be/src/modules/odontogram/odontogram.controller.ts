@@ -23,6 +23,7 @@ import {
   type PerioExamValues,
   type ToothStateValues,
 } from "../../contract";
+import { RequirePermission } from "../../common/decorators/permission.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
 import type { RequestUser } from "../../common/types";
@@ -30,6 +31,7 @@ import { OdontogramService } from "./odontogram.service";
 
 @ApiTags("odontograma")
 @ApiBearerAuth("service-token")
+@RequirePermission("odontograma")
 @Controller()
 export class OdontogramController {
   constructor(private readonly odontogram: OdontogramService) {}

@@ -21,6 +21,7 @@ import {
   type ReminderTemplateValues,
   type ReminderTestValues,
 } from "../../contract";
+import { RequirePermission } from "../../common/decorators/permission.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { MinRole } from "../../common/decorators/roles.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
@@ -33,6 +34,7 @@ const queueQuery = z.object({
 
 @ApiTags("recordatorios")
 @ApiBearerAuth("service-token")
+@RequirePermission("recordatorios")
 @Controller("reminders")
 export class RemindersController {
   constructor(private readonly reminders: RemindersService) {}

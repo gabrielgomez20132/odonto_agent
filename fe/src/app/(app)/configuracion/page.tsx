@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CalendarClock, CalendarSync, FileSignature, ListOrdered, ShieldCheck, Users } from "lucide-react";
+import { CalendarClock, CalendarSync, FileSignature, KeyRound, ListOrdered, ShieldCheck, Users } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { ClinicCard } from "@/components/org/clinic-card";
 import { LocationsManager } from "@/components/org/locations-manager";
@@ -23,12 +23,16 @@ import { getConsentTemplates } from "@/server/consents";
 import { getOrgSettings } from "@/server/org";
 import { getSchedule } from "@/server/schedule";
 import { getUsers } from "@/server/users";
-import { requireRole } from "@/server/session";
+import { hasRole } from "@/server/session";
+import { requirePermission } from "@/server/permissions";
 
 export const metadata: Metadata = { title: "Configuracion" };
 
 export default async function SettingsPage() {
-  await requireRole("admin");
+  const me = await requirePermission("configuracion");
+  // Usuarios y permisos quedan para administracion aunque otro rol tenga
+  // acceso a la configuracion: si no, podria darse mas permisos a si mismo.
+  const isAdmin = hasRole(me, "admin");
 
   const [org, practices, consentTemplates, insurers, calendar, usuarios, agenda] = await Promise.all([
     getOrgSettings(),
@@ -36,7 +40,7 @@ export default async function SettingsPage() {
     getConsentTemplates(true),
     getInsurers(true),
     getCalendarStatus(),
-    getUsers(),
+    isAdmin ? getUsers() : Promise.resolve({ users: [] as Awaited<ReturnType<typeof getUsers>>["users"] }),
     getSchedule(),
   ]);
 
@@ -60,6 +64,25 @@ export default async function SettingsPage() {
 
         <ProfessionalsManager professionals={org.professionals} locations={org.locations} />
 
+        {isAdmin && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Roles y permisos</CardTitle>
+            <CardDescription>
+              Qué puede ver y editar cada rol: agenda, pacientes, caja, configuración y el resto de las secciones.
+            </CardDescription>
+            <CardAction>
+              <Button size="sm" variant="outline" asChild>
+                <Link href="/configuracion/permisos">
+                  <KeyRound /> Configurar
+                </Link>
+              </Button>
+            </CardAction>
+          </CardHeader>
+        </Card>
+        )}
+
+        {isAdmin && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Usuarios</CardTitle>
@@ -96,6 +119,7 @@ export default async function SettingsPage() {
             )}
           </CardContent>
         </Card>
+        )}
 
         <Card>
           <CardHeader>

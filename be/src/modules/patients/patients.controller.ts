@@ -26,6 +26,7 @@ import {
   type PatientUpdateValues,
   type PatientValues,
 } from "../../contract";
+import { RequirePermission } from "../../common/decorators/permission.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { MinRole } from "../../common/decorators/roles.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
@@ -34,6 +35,7 @@ import { PatientsService } from "./patients.service";
 
 @ApiTags("pacientes")
 @ApiBearerAuth("service-token")
+@RequirePermission("pacientes")
 @Controller("patients")
 export class PatientsController {
   constructor(private readonly patients: PatientsService) {}

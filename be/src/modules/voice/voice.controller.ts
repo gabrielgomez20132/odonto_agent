@@ -22,6 +22,7 @@ import {
   type VoiceRequestValues,
   type VoiceStatusValues,
 } from "../../contract";
+import { RequirePermission } from "../../common/decorators/permission.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { Public } from "../../common/decorators/public.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
@@ -37,6 +38,7 @@ import { VoiceService } from "./voice.service";
  */
 @ApiTags("voz")
 @ApiBearerAuth("service-token")
+@RequirePermission("voz")
 @Controller("voice")
 export class VoiceController {
   constructor(

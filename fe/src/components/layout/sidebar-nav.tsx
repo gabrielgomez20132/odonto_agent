@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { NAV_GROUPS, NAV_ITEMS } from "./nav-items";
+import type { RolePermissions } from "@odonto/be/contract";
 import type { UserRole } from "@/types/next-auth";
 
 const ROLE_RANK: Record<UserRole, number> = {
@@ -14,9 +15,21 @@ const ROLE_RANK: Record<UserRole, number> = {
   recepcion: 30,
 };
 
-export function SidebarNav({ role, onNavigate }: { role: UserRole; onNavigate?: () => void }) {
+export function SidebarNav({
+  role,
+  permissions,
+  onNavigate,
+}: {
+  role: UserRole;
+  permissions: RolePermissions;
+  onNavigate?: () => void;
+}) {
   const pathname = usePathname();
-  const items = NAV_ITEMS.filter((item) => !item.minRole || ROLE_RANK[role] >= ROLE_RANK[item.minRole]);
+  const items = NAV_ITEMS.filter(
+    (item) =>
+      (!item.minRole || ROLE_RANK[role] >= ROLE_RANK[item.minRole]) &&
+      (!item.module || role === "owner" || permissions[item.module] !== "ninguno"),
+  );
 
   return (
     <nav className="grid gap-5 px-3">

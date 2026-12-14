@@ -5,12 +5,12 @@ import { PageHeader } from "@/components/page-header";
 import { TemplatesManager } from "@/components/consents/templates-manager";
 import { Button } from "@/components/ui/button";
 import { getConsentTemplates } from "@/server/consents";
-import { requireRole } from "@/server/session";
+import { requirePermission } from "@/server/permissions";
 
 export const metadata: Metadata = { title: "Consentimientos" };
 
 export default async function ConsentTemplatesPage() {
-  await requireRole("admin");
+  await requirePermission("configuracion");
   const templates = await getConsentTemplates(true);
 
   return (

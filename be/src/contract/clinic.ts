@@ -1,3 +1,4 @@
+import type { RolePermissions } from "./permissions";
 import { z } from "zod";
 
 export const clinicPlans = ["basico", "profesional"] as const;
@@ -69,6 +70,8 @@ export type ClinicContextDto = {
   chairs: ChairDto[];
   professionals: ProfessionalDto[];
   practices: PracticeDto[];
+  /** Que puede hacer el rol del usuario actual en cada seccion. */
+  permissions: RolePermissions;
 };
 
 export const credentialsSchema = z.object({

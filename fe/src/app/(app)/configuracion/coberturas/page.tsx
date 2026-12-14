@@ -5,12 +5,12 @@ import { PageHeader } from "@/components/page-header";
 import { CoveragesManager } from "@/components/catalog/coverages-manager";
 import { Button } from "@/components/ui/button";
 import { getInsurers } from "@/server/catalog";
-import { requireRole } from "@/server/session";
+import { requirePermission } from "@/server/permissions";
 
 export const metadata: Metadata = { title: "Coberturas" };
 
 export default async function CoberturasPage() {
-  await requireRole("admin");
+  await requirePermission("configuracion");
   const insurers = await getInsurers(true);
 
   return (

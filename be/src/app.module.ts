@@ -24,6 +24,8 @@ import { RemindersModule } from "./modules/reminders/reminders.module";
 import { FilesModule } from "./modules/files/files.module";
 import { AnalyticsModule } from "./modules/analytics/analytics.module";
 import { VoiceModule } from "./modules/voice/voice.module";
+import { PermissionsModule } from "./modules/permissions/permissions.module";
+import { PermissionsGuard } from "./modules/permissions/permissions.guard";
 import { HealthController } from "./modules/health/health.controller";
 
 @Module({
@@ -49,12 +51,14 @@ import { HealthController } from "./modules/health/health.controller";
     FilesModule,
     AnalyticsModule,
     VoiceModule,
+    PermissionsModule,
   ],
   controllers: [HealthController],
   providers: [
     // Todo endpoint exige token salvo que se marque con @Public().
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useExisting: PermissionsGuard },
   ],
 })
 export class AppModule {}

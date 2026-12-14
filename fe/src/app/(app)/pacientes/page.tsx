@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { age, formatDate, formatNumber, formatRelativeDay } from "@/lib/format";
 import { patientFiltersSchema } from "@/lib/validations/patient";
 import { listPatients } from "@/server/patients";
+import { requirePermission } from "@/server/permissions";
 
 export const metadata: Metadata = { title: "Pacientes" };
 
@@ -18,6 +19,7 @@ export default async function PatientsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await requirePermission("pacientes");
   const raw = await searchParams;
   const filters = patientFiltersSchema.parse({
     q: typeof raw.q === "string" ? raw.q : undefined,

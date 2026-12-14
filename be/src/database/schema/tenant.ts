@@ -33,6 +33,8 @@ export type ClinicSettings = {
   remindersEnabled?: boolean;
   /** Minutos antes del turno para cada recordatorio (ej: [2880, 180]). */
   reminderOffsets?: number[];
+  /** Permisos por rol que cambio el dueño. Lo que falta toma el valor de fabrica. */
+  permissions?: Partial<Record<string, Partial<Record<string, "ninguno" | "ver" | "editar">>>>;
 };
 
 export type Clinic = typeof clinics.$inferSelect;

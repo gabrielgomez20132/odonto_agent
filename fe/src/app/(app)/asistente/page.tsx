@@ -5,12 +5,12 @@ import { BotConsole } from "@/components/bot/bot-console";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { getBotStatus } from "@/server/bot";
-import { requireRole } from "@/server/session";
+import { requirePermission } from "@/server/permissions";
 
 export const metadata: Metadata = { title: "Asistente" };
 
 export default async function AsistentePage() {
-  await requireRole("recepcion");
+  await requirePermission("asistente");
   const status = await getBotStatus();
 
   return (

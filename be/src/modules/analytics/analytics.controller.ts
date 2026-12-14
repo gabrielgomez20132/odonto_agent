@@ -1,8 +1,8 @@
 import { Controller, Get, Query } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { z } from "zod";
+import { RequirePermission } from "../../common/decorators/permission.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
-import { MinRole } from "../../common/decorators/roles.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
 import type { RequestUser } from "../../common/types";
 import { AnalyticsService } from "./analytics.service";
@@ -35,35 +35,35 @@ export class AnalyticsController {
 
   // De aca para abajo son numeros de gestion: solo administracion.
   @Get("month")
-  @MinRole("admin")
+  @RequirePermission("reportes")
   @ApiOperation({ summary: "Produccion, pacientes nuevos y ausentismo del mes" })
   month(@CurrentUser() user: RequestUser) {
     return this.analytics.month(user.clinicId);
   }
 
   @Get("production-by-professional")
-  @MinRole("admin")
+  @RequirePermission("reportes")
   @ApiOperation({ summary: "Produccion por odontologo en el mes" })
   productionByProfessional(@CurrentUser() user: RequestUser) {
     return this.analytics.productionByProfessional(user.clinicId);
   }
 
   @Get("top-practices")
-  @MinRole("admin")
+  @RequirePermission("reportes")
   @ApiOperation({ summary: "Practicas mas realizadas en los ultimos 6 meses" })
   topPractices(@CurrentUser() user: RequestUser) {
     return this.analytics.topPractices(user.clinicId, 6);
   }
 
   @Get("monthly-activity")
-  @MinRole("admin")
+  @RequirePermission("reportes")
   @ApiOperation({ summary: "Turnos atendidos y perdidos por mes" })
   monthlyActivity(@CurrentUser() user: RequestUser) {
     return this.analytics.monthlyActivity(user.clinicId);
   }
 
   @Get("recurrence")
-  @MinRole("admin")
+  @RequirePermission("reportes")
   @ApiOperation({ summary: "Recurrencia de pacientes" })
   recurrence(@CurrentUser() user: RequestUser) {
     return this.analytics.recurrence(user.clinicId);

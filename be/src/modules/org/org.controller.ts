@@ -28,8 +28,8 @@ import {
   type ProfessionalUpdateValues,
   type ProfessionalValues,
 } from "../../contract";
+import { RequirePermission } from "../../common/decorators/permission.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
-import { MinRole } from "../../common/decorators/roles.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
 import type { RequestUser } from "../../common/types";
 import { OrgService } from "./org.service";
@@ -37,7 +37,7 @@ import { OrgService } from "./org.service";
 /** Todo lo de acá es configuracion del consultorio: solo administracion. */
 @ApiTags("organizacion")
 @ApiBearerAuth("service-token")
-@MinRole("admin")
+@RequirePermission("configuracion")
 @Controller()
 export class OrgController {
   constructor(private readonly org: OrgService) {}

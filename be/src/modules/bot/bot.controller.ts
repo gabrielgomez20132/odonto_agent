@@ -18,6 +18,7 @@ import {
   type BotIncomingValues,
   type BotReplyValues,
 } from "../../contract";
+import { RequirePermission } from "../../common/decorators/permission.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { MinRole } from "../../common/decorators/roles.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
@@ -30,6 +31,7 @@ import { BotService } from "./bot.service";
  */
 @ApiTags("asistente")
 @ApiBearerAuth("service-token")
+@RequirePermission("asistente")
 @Controller("bot")
 export class BotController {
   constructor(private readonly bot: BotService) {}

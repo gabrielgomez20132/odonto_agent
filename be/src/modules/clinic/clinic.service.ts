@@ -21,7 +21,7 @@ export class ClinicService {
    * Va en una sola llamada porque el frontend lo pide siempre junto y cambia
    * poco: es el candidato natural a cachear.
    */
-  async getContext(clinicId: string): Promise<ClinicContextDto> {
+  async getContext(clinicId: string): Promise<Omit<ClinicContextDto, "permissions">> {
     const clinic = await this.db.query.clinics.findFirst({ where: eq(clinics.id, clinicId) });
     if (!clinic) throw new NotFoundException("La clinica no existe.");
 

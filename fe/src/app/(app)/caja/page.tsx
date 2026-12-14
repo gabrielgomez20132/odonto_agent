@@ -4,6 +4,7 @@ import { CashDay } from "@/components/cash/cash-day";
 import { getCashDay } from "@/server/cash";
 import { getActiveLocation } from "@/server/clinic";
 import { hasRole, requireUser } from "@/server/session";
+import { requirePermission } from "@/server/permissions";
 
 export const metadata: Metadata = { title: "Caja" };
 
@@ -12,6 +13,7 @@ export default async function CajaPage({
 }: {
   searchParams: Promise<{ date?: string; locationId?: string }>;
 }) {
+  await requirePermission("caja");
   const user = await requireUser();
   const params = await searchParams;
 

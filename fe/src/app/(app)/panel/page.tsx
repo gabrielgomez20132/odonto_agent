@@ -28,14 +28,15 @@ import {
   getTopPractices,
 } from "@/server/analytics";
 import { getActiveLocation, getClinic } from "@/server/clinic";
-import { canSeeAdminPanel, requireUser } from "@/server/session";
+import { requireUser } from "@/server/session";
+import { canAccess } from "@/server/permissions";
 
 export const metadata: Metadata = { title: "Panel" };
 
 export default async function PanelPage() {
   const [user, clinic, location] = await Promise.all([requireUser(), getClinic(), getActiveLocation()]);
 
-  const isAdmin = canSeeAdminPanel(user);
+  const isAdmin = await canAccess("reportes");
   const hasAnalytics = clinic.plan === "profesional";
 
   const [today, agenda, month] = await Promise.all([

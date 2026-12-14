@@ -20,11 +20,16 @@ export default async function UsuariosPage() {
         title="Usuarios y permisos"
         description="Quien entra al sistema, con que rol y de que profesional ve la agenda."
         actions={
+          <div className="flex flex-wrap gap-2">
+          <Button variant="outline" asChild>
+            <Link href="/configuracion/permisos">Roles y permisos</Link>
+          </Button>
           <Button variant="outline" asChild>
             <Link href="/configuracion">
               <ArrowLeft /> Volver
             </Link>
           </Button>
+          </div>
         }
       />
 

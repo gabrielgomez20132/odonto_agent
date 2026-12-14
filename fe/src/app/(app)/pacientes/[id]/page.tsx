@@ -30,6 +30,7 @@ import { getPatient, getPatientTimeline, getRecentNotes } from "@/server/patient
 import { requireUser } from "@/server/session";
 import { getConsentTemplates, getPatientConsents } from "@/server/consents";
 import { getAccount, getTreatmentPlan, getTreatmentPlans } from "@/server/treatments";
+import { requirePermission } from "@/server/permissions";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -67,6 +68,7 @@ export default async function PatientPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  await requirePermission("pacientes");
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const [user, patient] = await Promise.all([requireUser(), getPatient(id)]);
   if (!patient) notFound();

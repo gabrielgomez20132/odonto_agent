@@ -34,8 +34,8 @@ import {
   type PracticeUpdateValues,
   type PracticeValues,
 } from "../../contract";
+import { RequirePermission } from "../../common/decorators/permission.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
-import { MinRole } from "../../common/decorators/roles.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
 import type { RequestUser } from "../../common/types";
 import { CatalogService } from "./catalog.service";
@@ -71,7 +71,7 @@ export class CatalogController {
   }
 
   @Post("practices")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @ApiOperation({ summary: "Crear una practica" })
   createPractice(
     @CurrentUser() user: RequestUser,
@@ -81,7 +81,7 @@ export class CatalogController {
   }
 
   @Post("practices/import")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @ApiOperation({ summary: "Importar un nomenclador pegado de una planilla (dryRun para previsualizar)" })
   importPractices(
     @CurrentUser() user: RequestUser,
@@ -97,7 +97,7 @@ export class CatalogController {
   }
 
   @Patch("practices/:id")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @ApiOperation({ summary: "Editar una practica" })
   updatePractice(
     @CurrentUser() user: RequestUser,
@@ -108,7 +108,7 @@ export class CatalogController {
   }
 
   @Delete("practices/:id")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Borrar una practica que nunca se uso" })
   async removePractice(@CurrentUser() user: RequestUser, @Param("id", ParseUUIDPipe) id: string) {
@@ -127,14 +127,14 @@ export class CatalogController {
   }
 
   @Post("insurers")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @ApiOperation({ summary: "Crear una obra social" })
   createInsurer(@CurrentUser() user: RequestUser, @Body(zodBody(insurerSchema)) body: InsurerValues) {
     return this.catalog.createInsurer(user, body);
   }
 
   @Patch("insurers/:id")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @ApiOperation({ summary: "Editar una obra social" })
   updateInsurer(
     @CurrentUser() user: RequestUser,
@@ -145,7 +145,7 @@ export class CatalogController {
   }
 
   @Delete("insurers/:id")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Borrar una obra social sin pacientes" })
   async removeInsurer(@CurrentUser() user: RequestUser, @Param("id", ParseUUIDPipe) id: string) {
@@ -155,7 +155,7 @@ export class CatalogController {
   /* --- Planes -------------------------------------------------------- */
 
   @Post("insurers/:insurerId/plans")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @ApiOperation({ summary: "Agregar un plan a la obra social" })
   createPlan(
     @CurrentUser() user: RequestUser,
@@ -166,7 +166,7 @@ export class CatalogController {
   }
 
   @Patch("insurance-plans/:planId")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @ApiOperation({ summary: "Editar un plan" })
   updatePlan(
     @CurrentUser() user: RequestUser,
@@ -177,7 +177,7 @@ export class CatalogController {
   }
 
   @Delete("insurance-plans/:planId")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Borrar un plan sin pacientes" })
   async removePlan(@CurrentUser() user: RequestUser, @Param("planId", ParseUUIDPipe) planId: string) {
@@ -193,7 +193,7 @@ export class CatalogController {
   }
 
   @Put("insurance-plans/:planId/prices")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @ApiOperation({ summary: "Pactar el precio de una practica en el plan" })
   setPlanPrice(
     @CurrentUser() user: RequestUser,
@@ -204,7 +204,7 @@ export class CatalogController {
   }
 
   @Post("insurance-plans/:planId/prices/bulk")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @ApiOperation({ summary: "Cargar el arancel del plan como un porcentaje del propio" })
   bulkPlanPrices(
     @CurrentUser() user: RequestUser,
@@ -215,7 +215,7 @@ export class CatalogController {
   }
 
   @Delete("insurance-plans/:planId/prices/:practiceId")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Sacar el precio pactado (vuelve a valer el arancel propio)" })
   async removePlanPrice(

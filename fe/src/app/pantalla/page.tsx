@@ -4,6 +4,7 @@ import { api } from "@/server/api";
 import { getClinic } from "@/server/clinic";
 import { requireUser } from "@/server/session";
 import type { VoiceScene } from "@odonto/be/contract";
+import { requirePermission } from "@/server/permissions";
 
 export const metadata: Metadata = { title: "Pantalla del consultorio" };
 
@@ -15,6 +16,7 @@ export const dynamic = "force-dynamic";
  * la mini PC conectada a ella) con la sesion de recepcion o del profesional.
  */
 export default async function ScreenPage() {
+  await requirePermission("voz", "editar");
   await requireUser();
   const [clinic, scene] = await Promise.all([getClinic(), api.get<VoiceScene>("/voice/screen")]);
 

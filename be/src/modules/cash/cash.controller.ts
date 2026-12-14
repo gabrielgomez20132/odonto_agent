@@ -12,6 +12,7 @@ import {
 } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from "@nestjs/swagger";
 import { cashClosureSchema, cashDayQuerySchema, type CashClosureValues } from "../../contract";
+import { RequirePermission } from "../../common/decorators/permission.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { MinRole } from "../../common/decorators/roles.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
@@ -24,6 +25,7 @@ import { CashService } from "./cash.service";
  */
 @ApiTags("caja")
 @ApiBearerAuth("service-token")
+@RequirePermission("caja")
 @Controller("cash")
 export class CashController {
   constructor(private readonly cash: CashService) {}

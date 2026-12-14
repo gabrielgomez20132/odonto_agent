@@ -20,6 +20,7 @@ import {
   type AppointmentStatus,
   type AppointmentValues,
 } from "../../contract";
+import { RequirePermission } from "../../common/decorators/permission.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
 import type { RequestUser } from "../../common/types";
@@ -27,6 +28,7 @@ import { AppointmentsService } from "./appointments.service";
 
 @ApiTags("turnos")
 @ApiBearerAuth("service-token")
+@RequirePermission("agenda")
 @Controller("appointments")
 export class AppointmentsController {
   constructor(private readonly appointments: AppointmentsService) {}

@@ -26,6 +26,8 @@ import { FilesService } from "../files/files.service";
 import { OdontogramService } from "../odontogram/odontogram.service";
 import { RemindersService } from "../reminders/reminders.service";
 import { TreatmentsService } from "../treatments/treatments.service";
+import { PermissionsService } from "../permissions/permissions.service";
+import type { PermissionLevel, PermissionModule } from "../../contract";
 import { ConsentLinkService } from "./consent-link.service";
 import { EDUCATION } from "./education";
 import { interpretar } from "./parser";
@@ -54,6 +56,21 @@ const AYUDA =
   '"aplicá 10 por ciento de descuento", "enviá el presupuesto por WhatsApp", "mostrá la radiografía", ' +
   '"leé cada pieza", "mostrale el video del implante" o "mandá el consentimiento".';
 
+/** Que seccion y que nivel pide cada comando de voz. */
+const VOICE_ACCESS: Partial<Record<VoiceCommand["intent"], [PermissionModule, PermissionLevel]>> = {
+  abrir_paciente: ["pacientes", "ver"],
+  odontograma_ver: ["odontograma", "ver"],
+  leer_piezas: ["odontograma", "ver"],
+  odontograma_pieza: ["odontograma", "editar"],
+  presupuesto_ver: ["pacientes", "ver"],
+  presupuesto_agregar: ["pacientes", "editar"],
+  presupuesto_precio: ["pacientes", "editar"],
+  presupuesto_descuento: ["pacientes", "editar"],
+  presupuesto_enviar: ["pacientes", "editar"],
+  radiografia_mostrar: ["imagenes", "ver"],
+  consentimiento: ["pacientes", "editar"],
+};
+
 @Injectable()
 export class VoiceService {
   private readonly logger = new Logger(VoiceService.name);
@@ -68,6 +85,7 @@ export class VoiceService {
     private readonly files: FilesService,
     private readonly reminders: RemindersService,
     private readonly links: ConsentLinkService,
+    private readonly permissions: PermissionsService,
   ) {}
 
   /* ================================================================ */
@@ -155,6 +173,7 @@ export class VoiceService {
   /* ================================================================ */
 
   private async prepare(user: RequestUser, ctx: Ctx, command: VoiceCommand): Promise<Prepared> {
+    await this.checkAccess(user, command);
     switch (command.intent) {
       case "odontograma_pieza": {
         const need = this.needPatient(user, ctx);
@@ -294,6 +313,7 @@ export class VoiceService {
   /* ================================================================ */
 
   private async execute(user: RequestUser, ctx: Ctx, command: VoiceCommand): Promise<VoiceResult> {
+    await this.checkAccess(user, command);
     switch (command.intent) {
       case "inicio":
         this.bus.set(user.clinicId, emptyScene());
@@ -913,6 +933,15 @@ export class VoiceService {
     const lista = options.map((o, i) => `${i + 1}. ${o.label}`).join(". ");
     const base = await this.say(user, ctx, "clarify", `${question} ${lista}`, { status: "confirm" });
     return { ...base, options };
+  }
+
+  /**
+   * La voz no saltea Roles y permisos: dictar algo pide el mismo permiso que
+   * hacerlo con el mouse en esa seccion.
+   */
+  private async checkAccess(user: RequestUser, command: VoiceCommand): Promise<void> {
+    const need = VOICE_ACCESS[command.intent];
+    if (need) await this.permissions.assert(user, need[0], need[1]);
   }
 
   private async failure(user: RequestUser, ctx: Ctx, heard: string, error: unknown): Promise<VoiceResult> {

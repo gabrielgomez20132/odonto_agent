@@ -29,8 +29,8 @@ import {
   type ConsentTemplateValues,
   type ConsentValues,
 } from "../../contract";
+import { RequirePermission } from "../../common/decorators/permission.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
-import { MinRole } from "../../common/decorators/roles.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
 import type { RequestUser } from "../../common/types";
 import { ConsentsService } from "./consents.service";
@@ -49,6 +49,7 @@ const templateQuery = z.object({
 
 @ApiTags("consentimientos")
 @ApiBearerAuth("service-token")
+@RequirePermission("pacientes")
 @Controller()
 export class ConsentsController {
   constructor(private readonly consents: ConsentsService) {}
@@ -65,7 +66,7 @@ export class ConsentsController {
   }
 
   @Post("consent-templates")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @ApiOperation({ summary: "Crear una plantilla" })
   createTemplate(
     @CurrentUser() user: RequestUser,
@@ -75,7 +76,7 @@ export class ConsentsController {
   }
 
   @Patch("consent-templates/:id")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @ApiOperation({ summary: "Editar una plantilla (sube de version si cambia el texto)" })
   updateTemplate(
     @CurrentUser() user: RequestUser,
@@ -86,7 +87,7 @@ export class ConsentsController {
   }
 
   @Delete("consent-templates/:id")
-  @MinRole("admin")
+  @RequirePermission("configuracion")
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: "Borrar una plantilla que nunca se uso" })
   async removeTemplate(@CurrentUser() user: RequestUser, @Param("id", ParseUUIDPipe) id: string) {
