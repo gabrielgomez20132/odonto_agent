@@ -16,8 +16,8 @@ export function DayView({
   date,
   columns,
   appointments,
-  startHour,
-  endHour,
+  startHour: openHour,
+  endHour: closeHour,
   columnKey,
   onSelect,
   onCreate,
@@ -31,6 +31,12 @@ export function DayView({
   onSelect: (appointment: AgendaAppointment) => void;
   onCreate: (params: { date: Date; time: string; columnId: string }) => void;
 }) {
+  // La grilla se estira si hay turnos fuera del horario de atencion: si no,
+  // quedan con posicion negativa y se dibujan encima del encabezado.
+  const { startHour, endHour } = useMemo(
+    () => visibleRange(appointments, openHour, closeHour),
+    [appointments, openHour, closeHour],
+  );
   const hours = hourLabels(startHour, endHour);
   const gridHeight = (endHour - startHour) * 60 * PIXELS_PER_MINUTE;
 
@@ -64,7 +70,7 @@ export function DayView({
     <div className="overflow-x-auto rounded-lg border">
       <div className="min-w-max">
         {/* Encabezado de columnas */}
-        <div className="bg-muted/40 sticky top-0 z-10 flex border-b">
+        <div className="bg-muted sticky top-0 z-20 flex border-b">
           <div className="w-16 shrink-0 border-r" />
           {visibleColumns.map((column) => (
             <div key={column.id} className="min-w-44 flex-1 border-r px-3 py-2 last:border-r-0">
@@ -153,6 +159,22 @@ export function DayView({
       </div>
     </div>
   );
+}
+
+/**
+ * Horas que tiene que mostrar la grilla: el horario de atencion, ampliado para
+ * que entre cualquier turno que empiece antes o termine despues.
+ */
+function visibleRange(appointments: AgendaAppointment[], openHour: number, closeHour: number) {
+  let startHour = openHour;
+  let endHour = closeHour;
+  for (const appointment of appointments) {
+    const start = minutesFromMidnight(appointment.startsAt);
+    const end = start + appointment.durationMin;
+    startHour = Math.min(startHour, Math.floor(start / 60));
+    endHour = Math.max(endHour, Math.min(24, Math.ceil(end / 60)));
+  }
+  return { startHour, endHour };
 }
 
 /**
