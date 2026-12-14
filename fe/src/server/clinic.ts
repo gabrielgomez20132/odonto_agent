@@ -1,8 +1,9 @@
 import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import type { ClinicContextDto, LocationDto } from "@odonto/be/contract";
-import { api } from "./api";
+import { ApiError, api } from "./api";
 
 export const LOCATION_COOKIE = "odonto_sede";
 
@@ -11,7 +12,14 @@ export const LOCATION_COOKIE = "odonto_sede";
  * Cacheado por request: cualquier pagina que lo pida dos veces paga una.
  */
 export const getClinicContext = cache(async (): Promise<ClinicContextDto> => {
-  return api.get<ClinicContextDto>("/clinic/context");
+  try {
+    return await api.get<ClinicContextDto>("/clinic/context");
+  } catch (error) {
+    // La sesion apunta a una clinica o un usuario que ya no existen: en vez de
+    // una pantalla de error, se cierra la sesion y se vuelve al login.
+    if (error instanceof ApiError && (error.status === 401 || error.status === 404)) redirect("/salir");
+    throw error;
+  }
 });
 
 export const getClinic = cache(async () => (await getClinicContext()).clinic);
