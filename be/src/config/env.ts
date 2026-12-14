@@ -20,6 +20,14 @@ const schema = z.object({
   SERVICE_JWT_ISSUER: z.string().default("odonto-fe"),
   SERVICE_JWT_AUDIENCE: z.string().default("odonto-be"),
 
+  /**
+   * Direccion de la web tal como la abre el celular del paciente. Va en el
+   * codigo QR del consentimiento: "localhost" no sirve, tiene que ser una
+   * direccion que el celular alcance (la IP de la PC en la red del consultorio
+   * o el dominio publico).
+   */
+  PUBLIC_APP_URL: z.preprocess((v) => (v === "" ? undefined : v), z.string().url().optional()),
+
   /** Origenes permitidos por CORS, separados por coma. */
   CORS_ORIGINS: z.string().default("http://localhost:3000"),
 

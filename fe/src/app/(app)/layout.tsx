@@ -7,6 +7,7 @@ import { MobileNav } from "@/components/layout/mobile-nav";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { UserMenu } from "@/components/layout/user-menu";
 import { PatientSearch } from "@/components/patients/patient-search";
+import { VoiceDock } from "@/components/voice/voice-dock";
 import { Badge } from "@/components/ui/badge";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -59,6 +60,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
         <main className="min-w-0 flex-1 p-4 md:p-6 print:p-0">{children}</main>
       </div>
+
+      <VoiceDock />
     </div>
   );
 }

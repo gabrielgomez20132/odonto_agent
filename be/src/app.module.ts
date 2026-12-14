@@ -23,6 +23,7 @@ import { CalendarModule } from "./modules/calendar/calendar.module";
 import { RemindersModule } from "./modules/reminders/reminders.module";
 import { FilesModule } from "./modules/files/files.module";
 import { AnalyticsModule } from "./modules/analytics/analytics.module";
+import { VoiceModule } from "./modules/voice/voice.module";
 import { HealthController } from "./modules/health/health.controller";
 
 @Module({
@@ -47,6 +48,7 @@ import { HealthController } from "./modules/health/health.controller";
     RemindersModule,
     FilesModule,
     AnalyticsModule,
+    VoiceModule,
   ],
   controllers: [HealthController],
   providers: [

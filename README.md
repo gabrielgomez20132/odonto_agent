@@ -677,3 +677,17 @@ helpers están en `be/src/constants/teeth.ts`.
    (`StorageService` ya está detrás de una interfaz).
 5. Lista de espera para avisar cuando se libera un turno.
 6. Migrar `middleware` a `proxy.ts`: Next 16 lo deprecó y avisa en cada arranque.
+
+## Agente de voz (opcional)
+
+Un asistente por voz que convive con la interfaz de siempre: no reemplaza nada.
+
+- **Micrófono**: botón flotante en toda la app. Con la *palabra de activación* (por defecto "odonto") queda escuchando; sin ella, se toca y se habla. Se configura en el ícono de ajustes del botón.
+- **Qué entiende** (reglas en español, sin IA): abrir paciente, odontograma ("extracción de pieza 18", "caries en la 36 oclusal", "leé cada pieza"), presupuesto ("agregá un implante", "precio del implante novecientos cincuenta mil", "descuento del diez por ciento", "mandá el presupuesto por WhatsApp"), radiografías, video educativo ("explicale el implante") y consentimiento por QR. Decí "ayuda" para ver ejemplos.
+- **Confirmación**: lo que escribe en la historia clínica pide "¿Confirmás?" salvo que se active "Guardar sin confirmar".
+- **Pantalla del consultorio**: abrir `/pantalla` (con sesión iniciada) en la TV. Muestra escuchando / procesando / guardado, el odontograma, el presupuesto con el precio tachado, la radiografía, el video y el QR.
+- **Firma por QR**: el paciente escanea y firma en `/firmar/<token>` desde su celular (token de un solo uso, 30 min). `PUBLIC_APP_URL` debe ser una URL que el celular alcance (en desarrollo, la IP de la PC, no `localhost`).
+- **Endpoints**: `POST /voice/command`, `POST /voice/status`, `GET /voice/screen`, `GET /voice/screen/stream` (SSE), `GET|POST /public/consents/:token[/sign]`.
+- **Pruebas**: `npm run test:voice -w @odonto/be` y, con API y base levantadas, `npm run test:voice:e2e -w @odonto/be`.
+- **Privacidad**: el reconocimiento lo hace el navegador (Chrome/Edge) y su proveedor procesa el audio. Requiere HTTPS o localhost.
+- **Límites**: "leé cada pieza" lee los hallazgos del odontograma, no interpreta la imagen de la radiografía; el video es una explicación paso a paso; WhatsApp sigue simulado hasta tener credenciales de Meta; el estado de pantalla vive en memoria (una sola instancia de la API).

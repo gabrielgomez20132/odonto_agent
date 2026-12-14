@@ -86,6 +86,7 @@ services:
       SERVICE_JWT_ISSUER: ${SERVICE_JWT_ISSUER:-odonto-fe}
       SERVICE_JWT_AUDIENCE: ${SERVICE_JWT_AUDIENCE:-odonto-be}
       CORS_ORIGINS: https://${APP_DOMAIN}
+      PUBLIC_APP_URL: https://${APP_DOMAIN}
       # La documentacion revela toda la superficie de la API: apagada por defecto.
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
       # Los consentimientos firmados son documentos legales: viven en un

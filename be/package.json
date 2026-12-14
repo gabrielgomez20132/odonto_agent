@@ -20,7 +20,9 @@
     "studio": "drizzle-kit studio",
     "seed": "tsx src/database/seed.ts",
     "reset": "tsx src/database/reset.ts",
-    "test:api": "node test/api.e2e.mjs"
+    "test:api": "node test/api.e2e.mjs",
+    "test:voice": "tsx --test test/voice.parser.test.ts",
+    "test:voice:e2e": "node test/voice.e2e.mjs"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.3",

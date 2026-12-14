@@ -292,17 +292,40 @@ export class ConsentsService {
     values: ConsentSignValues,
     meta: { ip: string | null; userAgent: string | null },
   ): Promise<ConsentDto> {
-    const consent = await this.get(user.clinicId, id);
+    return this.doSign(user.clinicId, user.id, id, values, meta);
+  }
+
+  /**
+   * Firma desde el celular del paciente (QR): no hay usuario del consultorio,
+   * asi que el PDF queda archivado sin "subido por" y la IP es la del celular.
+   */
+  async signAsPatient(
+    clinicId: string,
+    id: string,
+    values: ConsentSignValues,
+    meta: { ip: string | null; userAgent: string | null },
+  ): Promise<ConsentDto> {
+    return this.doSign(clinicId, null, id, values, meta);
+  }
+
+  private async doSign(
+    clinicId: string,
+    userId: string | null,
+    id: string,
+    values: ConsentSignValues,
+    meta: { ip: string | null; userAgent: string | null },
+  ): Promise<ConsentDto> {
+    const consent = await this.get(clinicId, id);
     if (consent.status === "firmado") throw new ConflictException("Este consentimiento ya esta firmado");
     if (consent.status === "anulado") throw new ConflictException("Este consentimiento esta anulado");
 
     const patient = await this.db.query.patients.findFirst({
-      where: and(eq(patients.id, consent.patientId), eq(patients.clinicId, user.clinicId)),
+      where: and(eq(patients.id, consent.patientId), eq(patients.clinicId, clinicId)),
     });
     if (!patient) throw new NotFoundException("El paciente no existe");
 
     const clinic = await this.db.query.clinics.findFirst({
-      where: eq(clinics.id, user.clinicId),
+      where: eq(clinics.id, clinicId),
     });
 
     const signedAt = new Date();
@@ -328,14 +351,14 @@ export class ConsentsService {
       signedIp: meta.ip,
     });
 
-    const key = `clinics/${user.clinicId}/consents/${consent.id}.pdf`;
+    const key = `clinics/${clinicId}/consents/${consent.id}.pdf`;
     const stored = await this.storage.put(key, pdf);
 
     const fileTitle = `Consentimiento - ${consent.title}`.slice(0, 160);
     const [file] = await this.db
       .insert(patientFiles)
       .values({
-        clinicId: user.clinicId,
+        clinicId: clinicId,
         patientId: consent.patientId,
         appointmentId: null,
         kind: "consentimiento",
@@ -345,7 +368,7 @@ export class ConsentsService {
         mimeType: "application/pdf",
         sizeBytes: stored.sizeBytes,
         takenAt: signedAt,
-        uploadedBy: user.id,
+        uploadedBy: userId,
       })
       .returning({ id: patientFiles.id });
 
@@ -363,9 +386,9 @@ export class ConsentsService {
         fileId: file.id,
         updatedAt: signedAt,
       })
-      .where(and(eq(consents.id, id), eq(consents.clinicId, user.clinicId)));
+      .where(and(eq(consents.id, id), eq(consents.clinicId, clinicId)));
 
-    return this.get(user.clinicId, id);
+    return this.get(clinicId, id);
   }
 
   /**

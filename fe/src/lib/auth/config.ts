@@ -22,7 +22,9 @@ export const authConfig = {
     authorized({ auth, request }) {
       const isLoggedIn = Boolean(auth?.user);
       const { pathname } = request.nextUrl;
-      const isPublic = pathname.startsWith("/login") || pathname.startsWith("/api/auth");
+      // /firmar es la pagina que abre el paciente desde el QR: no tiene usuario.
+      const isPublic =
+        pathname.startsWith("/login") || pathname.startsWith("/api/auth") || pathname.startsWith("/firmar/");
       if (isPublic) return true;
       return isLoggedIn;
     },

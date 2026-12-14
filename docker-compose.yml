@@ -80,6 +80,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-odonto}:${POSTGRES_PASSWORD:-odonto}@postgres:5432/${POSTGRES_DB:-odonto}
       REDIS_URL: redis://redis:6379
       CORS_ORIGINS: http://localhost:3000
+      # URL que abre el celular al escanear el QR de firma (IP de tu PC en la red).
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
       SWAGGER_ENABLED: "true"
       # Consentimientos firmados y, mas adelante, imagenes.
       STORAGE_DRIVER: local

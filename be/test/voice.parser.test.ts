@@ -1,0 +1,160 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { interpretar } from "../src/modules/voice/parser";
+import { extraerPieza, palabrasADigitos, ultimoImporte } from "../src/modules/voice/spanish";
+
+describe("numeros hablados", () => {
+  const casos: [string, string][] = [
+    ["novecientos cincuenta mil", "950000"],
+    ["treinta y seis", "36"],
+    ["cuarenta y seis", "46"],
+    ["dieciocho", "18"],
+    ["uno ocho", "1 8"],
+    ["tres tres", "3 3"],
+    ["950 mil", "950000"],
+    ["un millon cuatrocientos mil", "1400000"],
+    ["ciento cinco", "105"],
+    ["mil quinientos", "1500"],
+    ["diez por ciento", "10 por ciento"],
+    ["dos mil veinte", "2020"],
+  ];
+  for (const [entrada, esperado] of casos) {
+    it(`${entrada} -> ${esperado}`, () => assert.equal(palabrasADigitos(entrada), esperado));
+  }
+
+  it("piezas en distintos formatos", () => {
+    assert.equal(extraerPieza("pieza 18"), 18);
+    assert.equal(extraerPieza("pieza 1.8"), 18);
+    assert.equal(extraerPieza("pieza 1 8"), 18);
+    assert.equal(extraerPieza("en el 36"), 36);
+    assert.equal(extraerPieza("pieza 55"), 55);
+    assert.equal(extraerPieza("pieza 19"), null);
+    assert.equal(extraerPieza("descuento de 10 por ciento"), null);
+    assert.equal(extraerPieza("implante a 950000"), null);
+  });
+
+  it("importes", () => {
+    assert.equal(ultimoImporte("cambia el implante de la 36 a 950000"), 950000);
+    assert.equal(ultimoImporte("a $ 28.500"), 28500);
+    assert.equal(ultimoImporte("1.413.000"), 1413000);
+    assert.equal(ultimoImporte("18500,50"), 18500.5);
+  });
+});
+
+describe("comandos", () => {
+  it("extraccion de una pieza", () => {
+    const c = interpretar("Extracción de pieza 18");
+    assert.deepEqual(c, { intent: "odontograma_pieza", tooth: 18, finding: "extraccion", surfaces: [], state: "planificado" });
+  });
+
+  it("extraccion con la pieza dicha en palabras", () => {
+    const c = interpretar("extracción de la pieza uno ocho");
+    assert.equal(c.intent, "odontograma_pieza");
+    if (c.intent === "odontograma_pieza") assert.equal(c.tooth, 18);
+  });
+
+  it("caries con caras", () => {
+    const c = interpretar("caries en el 16 oclusal y distal");
+    assert.equal(c.intent, "odontograma_pieza");
+    if (c.intent === "odontograma_pieza") {
+      assert.equal(c.tooth, 16);
+      assert.equal(c.finding, "caries");
+      assert.deepEqual([...c.surfaces].sort(), ["distal", "oclusal"]);
+      assert.equal(c.state, "diagnosticado");
+    }
+  });
+
+  it("practica ya realizada", () => {
+    const c = interpretar("ya se hizo el conducto de la pieza 46");
+    assert.equal(c.intent, "odontograma_pieza");
+    if (c.intent === "odontograma_pieza") {
+      assert.equal(c.finding, "conducto");
+      assert.equal(c.state, "realizado");
+    }
+  });
+
+  it("pieza ausente", () => {
+    const c = interpretar("la pieza 38 esta ausente");
+    assert.equal(c.intent, "odontograma_pieza");
+    if (c.intent === "odontograma_pieza") assert.equal(c.status, "ausente");
+  });
+
+  it("modificar el valor de una practica", () => {
+    const c = interpretar("Modificame el valor del implante a novecientos cincuenta mil");
+    assert.deepEqual(c, { intent: "presupuesto_precio", practiceQuery: "implante", amount: 950000 });
+  });
+
+  it("descuento", () => {
+    assert.deepEqual(interpretar("aplicá un diez por ciento de descuento"), { intent: "presupuesto_descuento", percent: 10 });
+    assert.deepEqual(interpretar("descuento del 15%"), { intent: "presupuesto_descuento", percent: 15 });
+  });
+
+  it("descuento sin porcentaje no hace nada", () => {
+    assert.equal(interpretar("aplicá un descuento").intent, "desconocido");
+  });
+
+  it("agregar al presupuesto", () => {
+    const c = interpretar("agregá un implante en la pieza 36 al presupuesto");
+    assert.equal(c.intent, "presupuesto_agregar");
+    if (c.intent === "presupuesto_agregar") {
+      assert.equal(c.tooth, 36);
+      assert.equal(c.practiceQuery, "implante");
+    }
+  });
+
+  it("enviar el presupuesto", () => {
+    assert.equal(interpretar("enviá el presupuesto por WhatsApp").intent, "presupuesto_enviar");
+    assert.equal(interpretar("mandale el presupuesto").intent, "presupuesto_enviar");
+  });
+
+  it("ver el presupuesto", () => {
+    assert.equal(interpretar("mostrame el presupuesto").intent, "presupuesto_ver");
+  });
+
+  it("radiografia", () => {
+    assert.equal(interpretar("mostrá la radiografía").intent, "radiografia_mostrar");
+    assert.equal(interpretar("mostrame la panorámica").intent, "radiografia_mostrar");
+  });
+
+  it("leer cada pieza", () => {
+    assert.equal(interpretar("leé cada pieza").intent, "leer_piezas");
+  });
+
+  it("video para el paciente", () => {
+    assert.deepEqual(interpretar("mostrale el video del implante al paciente"), { intent: "educacion", topic: "implante" });
+    assert.deepEqual(interpretar("explicale como es un tratamiento de conducto"), { intent: "educacion", topic: "conducto" });
+  });
+
+  it("consentimiento", () => {
+    assert.deepEqual(interpretar("mandá el consentimiento del implante"), { intent: "consentimiento", topic: "implante" });
+    assert.deepEqual(interpretar("consentimiento informado"), { intent: "consentimiento", topic: null });
+  });
+
+  it("abrir paciente", () => {
+    assert.deepEqual(interpretar("abrí la ficha de Diego Arrechea"), { intent: "abrir_paciente", query: "diego arrechea" });
+    assert.deepEqual(interpretar("atendemos a Diego Arrechea"), { intent: "abrir_paciente", query: "diego arrechea" });
+  });
+
+  it("confirmar y cancelar", () => {
+    assert.equal(interpretar("sí").intent, "confirmar");
+    assert.equal(interpretar("dale").intent, "confirmar");
+    assert.equal(interpretar("no").intent, "cancelar");
+    assert.equal(interpretar("cancelar").intent, "cancelar");
+  });
+
+  it("elegir una opcion", () => {
+    assert.deepEqual(interpretar("el segundo"), { intent: "elegir", n: 2 });
+    assert.deepEqual(interpretar("dos"), { intent: "elegir", n: 2 });
+  });
+
+  it("ignora la palabra de activacion", () => {
+    const c = interpretar("Hola Odonto, extracción de pieza 18");
+    assert.equal(c.intent, "odontograma_pieza");
+  });
+
+  it("lo que no entiende no toca nada", () => {
+    assert.equal(interpretar("hoy hace mucho calor").intent, "desconocido");
+    assert.equal(interpretar("pieza 18").intent, "desconocido");
+    assert.equal(interpretar("").intent, "desconocido");
+  });
+});

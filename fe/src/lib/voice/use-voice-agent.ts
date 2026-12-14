@@ -1,0 +1,385 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { VoiceCommand, VoiceResult, VoiceScene, VoiceStatus } from "@odonto/be/contract";
+import { speak, stopSpeaking } from "./speech";
+import { matchWake } from "./wake";
+
+export type VoiceSettings = {
+  /** Con la palabra de activacion el micro queda escuchando; sin ella, solo se habla al tocar el boton. */
+  wakeEnabled: boolean;
+  wakeWord: string;
+  /** Guardar sin pedir "si". Por defecto se confirma antes de escribir en la historia clinica. */
+  autoConfirm: boolean;
+  speakReplies: boolean;
+};
+
+export const DEFAULT_SETTINGS: VoiceSettings = {
+  wakeEnabled: true,
+  wakeWord: "odonto",
+  autoConfirm: false,
+  speakReplies: true,
+};
+
+const STORAGE_KEY = "odonto.voz";
+
+export function loadSettings(): VoiceSettings {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<VoiceSettings>) };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveSettings(settings: VoiceSettings): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Sin almacenamiento (modo privado): la configuracion vale solo para esta sesion.
+  }
+}
+
+/* --- Tipos minimos del reconocimiento de voz del navegador --------------- */
+
+type RecognitionAlternative = { transcript: string };
+type RecognitionResult = { isFinal: boolean; 0: RecognitionAlternative };
+type RecognitionEvent = { resultIndex: number; results: ArrayLike<RecognitionResult> };
+type Recognition = {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((event: RecognitionEvent) => void) | null;
+  onend: (() => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+};
+
+function recognitionCtor(): (new () => Recognition) | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    SpeechRecognition?: new () => Recognition;
+    webkitSpeechRecognition?: new () => Recognition;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+/** El soporte del navegador no cambia mientras la pagina esta abierta. */
+const subscribeNever = () => () => undefined;
+
+/** Cuanto espera un comando despues de la palabra de activacion. */
+const ARMED_MS = 9000;
+/** Despues de pedir confirmacion, un "si" suelto vale sin repetir la palabra. */
+const CONFIRM_MS = 14000;
+
+async function postJson<T>(url: string, body: unknown): Promise<{ ok: boolean; data: T | null }> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = (await response.json().catch(() => null)) as T | null;
+  return { ok: response.ok, data };
+}
+
+export function useVoiceAgent({
+  settings,
+  patientId,
+  onScene,
+}: {
+  settings: VoiceSettings;
+  /** Paciente de la pantalla en la que esta el usuario, si hay uno. */
+  patientId?: string | null;
+  /** Cada cambio de lo que hay que mostrar (la TV y el widget lo dibujan). */
+  onScene?: (scene: VoiceScene) => void;
+}) {
+  // En el servidor se asume que si hay micro: evita un salto al hidratar en Chrome.
+  const supported = useSyncExternalStore(
+    subscribeNever,
+    () => recognitionCtor() !== null,
+    () => true,
+  );
+  const [listening, setListening] = useState(false);
+  const [armed, setArmed] = useState(false);
+  const [status, setStatus] = useState<VoiceStatus>("idle");
+  const [heard, setHeard] = useState<string | null>(null);
+  const [reply, setReply] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const recognitionRef = useRef<Recognition | null>(null);
+  const wantRunning = useRef(false);
+  const armedRef = useRef(false);
+  const armTimer = useRef<number | null>(null);
+  const busyRef = useRef(false);
+  const speakingRef = useRef(false);
+  const oneShotRef = useRef(false);
+  const lastInterimPost = useRef(0);
+
+  const pendingRef = useRef<VoiceCommand | null>(null);
+  const optionsRef = useRef<VoiceCommand[] | null>(null);
+  const patientRef = useRef<string | null>(patientId ?? null);
+
+  const settingsRef = useRef(settings);
+  const onSceneRef = useRef(onScene);
+  useEffect(() => {
+    settingsRef.current = settings;
+    onSceneRef.current = onScene;
+  }, [settings, onScene]);
+
+  // Si el usuario navega a la ficha de otro paciente, el contexto lo sigue.
+  useEffect(() => {
+    if (patientId) patientRef.current = patientId;
+  }, [patientId]);
+
+  /* --- Estado hacia la TV ------------------------------------------------ */
+
+  const postStatus = useCallback((body: { status: "idle" | "listening" | "processing"; heard?: string | null; highlight?: number[]; step?: number | null }) => {
+    void postJson("/api/voz/estado", body).catch(() => undefined);
+  }, []);
+
+  /* --- Activacion ---------------------------------------------------------- */
+
+  const disarm = useCallback(() => {
+    if (armTimer.current) window.clearTimeout(armTimer.current);
+    armTimer.current = null;
+    armedRef.current = false;
+    setArmed(false);
+  }, []);
+
+  const arm = useCallback(
+    (ms: number) => {
+      if (armTimer.current) window.clearTimeout(armTimer.current);
+      armedRef.current = true;
+      setArmed(true);
+      setStatus("listening");
+      postStatus({ status: "listening", heard: null });
+      armTimer.current = window.setTimeout(() => {
+        armedRef.current = false;
+        setArmed(false);
+        setStatus("idle");
+        postStatus({ status: "idle", heard: null });
+        if (oneShotRef.current) stopRecognition();
+      }, ms);
+    },
+    [postStatus],
+  );
+
+  /* --- Hablar -------------------------------------------------------------- */
+
+  const say = useCallback(async (text: string) => {
+    if (!settingsRef.current.speakReplies) return;
+    speakingRef.current = true;
+    try {
+      await speak(text);
+    } finally {
+      // El micro se hace eco de la propia voz: se ignora un instante mas.
+      window.setTimeout(() => {
+        speakingRef.current = false;
+      }, 700);
+    }
+  }, []);
+
+  const send = useCallback(
+    async (text: string) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      disarm();
+      setError(null);
+      setHeard(text);
+      setStatus("processing");
+      postStatus({ status: "processing", heard: text });
+
+      try {
+        const { ok, data } = await postJson<VoiceResult & { message?: string }>("/api/voz/comando", {
+          text,
+          patientId: patientRef.current,
+          pending: pendingRef.current,
+          options: optionsRef.current,
+          autoConfirm: settingsRef.current.autoConfirm,
+        });
+
+        if (!ok || !data) {
+          const message = (data as { message?: string } | null)?.message ?? "No pude hacer eso.";
+          setError(message);
+          setStatus("error");
+          return;
+        }
+
+        pendingRef.current = data.pending;
+        optionsRef.current = data.options?.map((o) => o.command) ?? null;
+        patientRef.current = data.patientId;
+
+        setReply(data.reply);
+        setStatus(data.scene.status);
+        onSceneRef.current?.(data.scene);
+
+        await say(data.reply);
+
+        // Lectura pieza por pieza o paso por paso, resaltando en la TV lo que se lee.
+        for (const line of data.speak) {
+          const highlight = line.tooth ? [line.tooth] : [];
+          const step = line.step ?? null;
+          onSceneRef.current?.({ ...data.scene, highlight, step });
+          postStatus({ status: "idle", highlight, step });
+          if (settingsRef.current.speakReplies) await say(line.text);
+          else await new Promise((resolve) => window.setTimeout(resolve, line.step !== undefined ? 3500 : 1500));
+        }
+        if (data.speak.length > 0) {
+          onSceneRef.current?.({ ...data.scene, highlight: [], step: null });
+          postStatus({ status: "idle", highlight: [], step: null });
+        }
+
+        // Si quedo esperando un si o un numero, no hace falta repetir la palabra.
+        if (data.outcome === "confirm" || data.outcome === "clarify") arm(CONFIRM_MS);
+      } catch {
+        setError("No pude comunicarme con el servidor.");
+        setStatus("error");
+      } finally {
+        busyRef.current = false;
+        if (oneShotRef.current && !armedRef.current) stopRecognition();
+      }
+    },
+    [arm, disarm, postStatus, say],
+  );
+
+  const handleFinal = useCallback(
+    (raw: string) => {
+      const text = raw.trim();
+      if (!text || speakingRef.current || busyRef.current) return;
+
+      if (armedRef.current) {
+        void send(text);
+        return;
+      }
+
+      if (!settingsRef.current.wakeEnabled) return;
+
+      const wake = matchWake(text, settingsRef.current.wakeWord);
+      if (!wake) return; // charla de fondo: se descarta, no sale del navegador
+
+      if (wake.rest.length >= 3) void send(wake.rest);
+      else arm(ARMED_MS);
+    },
+    [arm, send],
+  );
+
+  /* --- Reconocimiento -------------------------------------------------------- */
+
+  function stopRecognition() {
+    wantRunning.current = false;
+    oneShotRef.current = false;
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      // ya estaba detenido
+    }
+    setListening(false);
+  }
+
+  const startRecognition = useCallback(() => {
+    const Ctor = recognitionCtor();
+    if (!Ctor) return false;
+    if (recognitionRef.current && wantRunning.current) return true;
+
+    const recognition = new Ctor();
+    recognition.lang = "es-AR";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+
+    recognition.onresult = (event) => {
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i]!;
+        if (result.isFinal) handleFinal(result[0].transcript);
+        else interim += result[0].transcript;
+      }
+
+      // Solo se muestra (y se manda a la TV) lo que se dice despues de activar.
+      if (interim && armedRef.current && !speakingRef.current) {
+        setHeard(interim);
+        const now = Date.now();
+        if (now - lastInterimPost.current > 500) {
+          lastInterimPost.current = now;
+          postStatus({ status: "listening", heard: interim });
+        }
+      }
+    };
+
+    recognition.onerror = (event) => {
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        wantRunning.current = false;
+        setError("El navegador no tiene permiso para usar el micrófono. Habilitalo en el candado de la barra de direcciones.");
+      } else if (event.error === "audio-capture") {
+        wantRunning.current = false;
+        setError("No encuentro un micrófono conectado.");
+      }
+    };
+
+    // Chrome corta el reconocimiento continuo cada tanto: se reabre solo.
+    recognition.onend = () => {
+      if (wantRunning.current) {
+        window.setTimeout(() => {
+          try {
+            if (wantRunning.current) recognition.start();
+          } catch {
+            // ya arrancado
+          }
+        }, 250);
+      } else {
+        setListening(false);
+      }
+    };
+
+    recognitionRef.current = recognition;
+    wantRunning.current = true;
+    try {
+      recognition.start();
+    } catch {
+      // ya arrancado
+    }
+    setListening(true);
+    return true;
+  }, [handleFinal, postStatus]);
+
+  /** Prender o apagar el micro. Con palabra de activacion queda escuchando; sin ella habla una vez. */
+  const toggle = useCallback(() => {
+    setError(null);
+
+    if (wantRunning.current) {
+      stopRecognition();
+      disarm();
+      stopSpeaking();
+      setStatus("idle");
+      postStatus({ status: "idle", heard: null });
+      return;
+    }
+
+    if (!startRecognition()) return;
+    if (!settingsRef.current.wakeEnabled) {
+      oneShotRef.current = true;
+      arm(ARMED_MS);
+    }
+  }, [arm, disarm, postStatus, startRecognition]);
+
+  /** Comando escrito: sirve para probar sin microfono. */
+  const submitText = useCallback((text: string) => void send(text), [send]);
+
+  useEffect(
+    () => () => {
+      wantRunning.current = false;
+      try {
+        recognitionRef.current?.abort();
+      } catch {
+        // nada que cerrar
+      }
+      stopSpeaking();
+      if (armTimer.current) window.clearTimeout(armTimer.current);
+    },
+    [],
+  );
+
+  return { supported, listening, armed, status, heard, reply, error, toggle, submitText };
+}

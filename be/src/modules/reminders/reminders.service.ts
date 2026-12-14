@@ -439,6 +439,20 @@ export class RemindersService {
     this.logger.warn(`Recordatorio no enviado (${attempts + 1} intento/s): ${message}`);
   }
 
+  /**
+   * Texto libre a un celular, por el mismo canal de los recordatorios. Lo usa
+   * el asistente de voz para mandar un presupuesto. Ojo: con WhatsApp real,
+   * Meta solo acepta texto libre dentro de las 24 horas de que el paciente
+   * escribio; fuera de esa ventana hace falta una plantilla aprobada.
+   */
+  async sendText(to: string, body: string): Promise<{ providerMessageId: string; simulated: boolean; to: string }> {
+    const destination = toE164(to);
+    if (!destination) throw new ConflictException("No pudimos interpretar el celular del paciente.");
+
+    const sent = await this.driver.send({ to: destination, body, template: null, language: "es_AR", params: [] });
+    return { ...sent, simulated: this.driver.name === "simulado", to: destination };
+  }
+
   /** Mensaje suelto para probar que el proveedor este bien configurado. */
   async test(user: RequestUser, values: ReminderTestValues): Promise<{ providerMessageId: string }> {
     const to = toE164(values.destination);

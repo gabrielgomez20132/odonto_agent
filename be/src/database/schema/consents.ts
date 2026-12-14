@@ -100,11 +100,18 @@ export const consents = pgTable(
     revokeReason: text(),
 
     notes: text(),
+
+    /* --- Firma desde el celular del paciente (QR) ------------------ */
+    /** SHA-256 del enlace de firma: en la base nunca queda el enlace en claro. */
+    signTokenHash: varchar({ length: 64 }),
+    signTokenExpiresAt: timestamp({ withTimezone: true }),
+
     createdBy: uuid().references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp({ withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    unique("consents_sign_token_unique").on(t.signTokenHash),
     index("consents_patient_idx").on(t.patientId, t.createdAt),
     index("consents_clinic_status_idx").on(t.clinicId, t.status),
   ],

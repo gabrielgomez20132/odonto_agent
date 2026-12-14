@@ -19,6 +19,7 @@ export function OdontogramChart({
   findings,
   showPrimary = false,
   selectedTooth,
+  highlightTeeth,
   onSurfaceClick,
   onToothClick,
   readOnly = false,
@@ -27,6 +28,8 @@ export function OdontogramChart({
   findings: Map<number, ToothFindingDto[]>;
   showPrimary?: boolean;
   selectedTooth?: number | null;
+  /** Varias piezas resaltadas a la vez (la pantalla del consultorio). */
+  highlightTeeth?: number[];
   onSurfaceClick?: (tooth: number, surface: ToothSurface) => void;
   onToothClick?: (tooth: number) => void;
   readOnly?: boolean;
@@ -42,17 +45,17 @@ export function OdontogramChart({
             index === numbers.length / 2 && "ml-3",
           )}
         >
-          {numbersOnTop && <ToothNumber tooth={tooth} selected={selectedTooth === tooth} />}
+          {numbersOnTop && <ToothNumber tooth={tooth} selected={selectedTooth === tooth || (highlightTeeth?.includes(tooth) ?? false)} />}
           <ToothSvg
             toothNumber={tooth}
             state={teeth.get(tooth)}
             findings={findings.get(tooth) ?? []}
-            selected={selectedTooth === tooth}
+            selected={selectedTooth === tooth || (highlightTeeth?.includes(tooth) ?? false)}
             onSurfaceClick={onSurfaceClick}
             onToothClick={onToothClick}
             readOnly={readOnly}
           />
-          {!numbersOnTop && <ToothNumber tooth={tooth} selected={selectedTooth === tooth} />}
+          {!numbersOnTop && <ToothNumber tooth={tooth} selected={selectedTooth === tooth || (highlightTeeth?.includes(tooth) ?? false)} />}
         </div>
       ))}
     </div>

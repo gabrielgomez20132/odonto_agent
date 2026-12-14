@@ -57,6 +57,13 @@
       "when": 1789234444264,
       "tag": "0007_bot_conversations",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797251542823,
+      "tag": "0008_voice_consent_sign_token",
+      "breakpoints": true
     }
   ]
 }
