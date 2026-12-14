@@ -61,6 +61,10 @@ export const appointmentSchema = z
     reason: z.string().trim().max(240).optional(),
     notes: z.string().trim().max(2000).optional(),
     isFirstVisit: z.boolean().default(false),
+    /** Mandar el recordatorio por WhatsApp de este turno. */
+    sendReminder: z.boolean().default(true),
+    /** Sobreturno: se guarda aunque el horario este ocupado. */
+    isOverbook: z.boolean().default(false),
     /** Guardar aunque se superponga con otro turno. */
     force: z.boolean().default(false),
   })
@@ -98,6 +102,8 @@ export type AppointmentDto = {
   reason: string | null;
   notes: string | null;
   isFirstVisit: boolean;
+  sendReminder: boolean;
+  isOverbook: boolean;
   patientId: string;
   patientName: string;
   patientMobile: string | null;

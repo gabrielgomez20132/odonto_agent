@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
-import { AlertTriangle, Loader2, Trash2 } from "lucide-react";
+import { AlertTriangle, Loader2, MessageCircle, Trash2 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -18,11 +19,14 @@ import {
 } from "@/components/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { appointmentSchema, appointmentStatuses, STATUS_LABEL, type AppointmentInput } from "@/lib/validations/appointment";
 import { deleteAppointment, saveAppointment } from "@/server/actions/appointments";
+import { createPatient } from "@/server/actions/patients";
+import { cn } from "@/lib/utils";
 import { PatientPicker } from "./patient-picker";
 
 export type DialogOptions = {
@@ -106,6 +110,12 @@ function AppointmentForm({
   const [isPending, startTransition] = useTransition();
   const [conflict, setConflict] = useState<string | null>(null);
 
+  // Paciente: uno que ya existe (buscador) o uno nuevo que se crea al agendar.
+  const [patientMode, setPatientMode] = useState<"existente" | "nuevo">("existente");
+  const [newPatient, setNewPatient] = useState<NewPatient>({ firstName: "", lastName: "", mobile: "", docNumber: "" });
+  const [newPatientErrors, setNewPatientErrors] = useState<Partial<Record<keyof NewPatient, string>>>({});
+  const [pickedLabel, setPickedLabel] = useState(patientLabel);
+
   const form = useForm<AppointmentInput>({
     resolver: zodResolver(appointmentSchema),
     defaultValues: initialValues,
@@ -143,6 +153,37 @@ function AppointmentForm({
     });
   }
 
+  async function onSubmit(event: React.FormEvent) {
+    event.preventDefault();
+
+    if (patientMode === "nuevo") {
+      const errors = validateNewPatient(newPatient);
+      setNewPatientErrors(errors);
+      if (Object.keys(errors).length > 0) return;
+
+      const created = await createPatient({
+        firstName: newPatient.firstName,
+        lastName: newPatient.lastName,
+        mobile: newPatient.mobile,
+        docNumber: newPatient.docNumber,
+        remindersOptIn: true,
+      });
+      if (!created.ok) {
+        toast.error(created.error);
+        return;
+      }
+
+      // Si el turno choca con otro y hay que reintentar, el paciente ya existe:
+      // se pasa al buscador con el recien creado elegido para no duplicarlo.
+      form.setValue("patientId", created.data.id);
+      form.setValue("isFirstVisit", true);
+      setPickedLabel(`${newPatient.lastName.trim()}, ${newPatient.firstName.trim()}`);
+      setPatientMode("existente");
+    }
+
+    await form.handleSubmit((values) => submit(values))();
+  }
+
   function remove() {
     const id = initialValues.id;
     if (!id) return;
@@ -176,24 +217,93 @@ function AppointmentForm({
         )}
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit((values) => submit(values))} className="grid gap-4" noValidate>
-            <FormField
-              control={form.control}
-              name="patientId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Paciente</FormLabel>
-                  <FormControl>
-                    <PatientPicker
-                      value={field.value}
-                      onChange={(id) => field.onChange(id)}
-                      initialLabel={patientLabel}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
+          <form onSubmit={onSubmit} className="grid gap-4" noValidate>
+            <div className="grid gap-2">
+              <Label>Paciente</Label>
+              {!isEdit && (
+                <div className="bg-muted grid grid-cols-2 gap-1 rounded-lg p-1" role="tablist" aria-label="Tipo de paciente">
+                  {(["existente", "nuevo"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="tab"
+                      aria-selected={patientMode === mode}
+                      onClick={() => setPatientMode(mode)}
+                      className={cn(
+                        "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                        patientMode === mode
+                          ? "bg-background text-foreground shadow-sm"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {mode === "existente" ? "Ya es paciente" : "Paciente nuevo"}
+                    </button>
+                  ))}
+                </div>
               )}
-            />
+
+              {patientMode === "existente" ? (
+                <FormField
+                  control={form.control}
+                  name="patientId"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormControl>
+                        <PatientPicker
+                          value={field.value}
+                          onChange={(id, label) => {
+                            field.onChange(id);
+                            setPickedLabel(label);
+                          }}
+                          initialLabel={pickedLabel}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              ) : (
+                <div className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2">
+                  <NewPatientField
+                    id="np-first"
+                    label="Nombre"
+                    value={newPatient.firstName}
+                    error={newPatientErrors.firstName}
+                    onChange={(v) => setNewPatient({ ...newPatient, firstName: v })}
+                    autoComplete="given-name"
+                  />
+                  <NewPatientField
+                    id="np-last"
+                    label="Apellido"
+                    value={newPatient.lastName}
+                    error={newPatientErrors.lastName}
+                    onChange={(v) => setNewPatient({ ...newPatient, lastName: v })}
+                    autoComplete="family-name"
+                  />
+                  <NewPatientField
+                    id="np-mobile"
+                    label="Celular"
+                    value={newPatient.mobile}
+                    error={newPatientErrors.mobile}
+                    onChange={(v) => setNewPatient({ ...newPatient, mobile: v })}
+                    type="tel"
+                    placeholder="11 2345-6789"
+                    autoComplete="tel"
+                  />
+                  <NewPatientField
+                    id="np-doc"
+                    label="DNI (opcional)"
+                    value={newPatient.docNumber}
+                    error={newPatientErrors.docNumber}
+                    onChange={(v) => setNewPatient({ ...newPatient, docNumber: v })}
+                    inputMode="numeric"
+                  />
+                  <p className="text-muted-foreground text-xs sm:col-span-2">
+                    Se crea la ficha con estos datos al agendar. El resto se completa después desde Pacientes.
+                  </p>
+                </div>
+              )}
+            </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField
@@ -433,6 +543,56 @@ function AppointmentForm({
               )}
             />
 
+            <div className="bg-muted/50 grid gap-3 rounded-lg border p-3">
+              <FormField
+                control={form.control}
+                name="sendReminder"
+                render={({ field }) => (
+                  <FormItem className="flex flex-row items-start gap-3">
+                    <FormControl>
+                      <Checkbox
+                        checked={field.value ?? true}
+                        onCheckedChange={(checked) => field.onChange(checked === true)}
+                        className="mt-0.5"
+                      />
+                    </FormControl>
+                    <div className="grid gap-0.5">
+                      <FormLabel className="flex items-center gap-1.5 font-medium">
+                        <MessageCircle className="size-4 text-emerald-600" /> Enviar recordatorio por WhatsApp
+                      </FormLabel>
+                      <p className="text-muted-foreground text-xs">
+                        Necesita el celular cargado y que el paciente acepte recordatorios.
+                      </p>
+                    </div>
+                  </FormItem>
+                )}
+              />
+
+              <div className="border-t" />
+
+              <FormField
+                control={form.control}
+                name="isOverbook"
+                render={({ field }) => (
+                  <FormItem className="flex flex-row items-start gap-3">
+                    <FormControl>
+                      <Checkbox
+                        checked={field.value ?? false}
+                        onCheckedChange={(checked) => field.onChange(checked === true)}
+                        className="mt-0.5 data-[state=checked]:border-orange-500 data-[state=checked]:bg-orange-500"
+                      />
+                    </FormControl>
+                    <div className="grid gap-0.5">
+                      <FormLabel className="font-medium">Es un sobreturno</FormLabel>
+                      <p className="text-muted-foreground text-xs">
+                        Se agenda igual aunque el horario esté ocupado, y queda marcado en la agenda.
+                      </p>
+                    </div>
+                  </FormItem>
+                )}
+              />
+            </div>
+
             <DialogFooter className="gap-2 sm:justify-between">
               {isEdit ? (
                 <Button type="button" variant="ghost" onClick={remove} disabled={isPending} className="text-destructive">
@@ -472,5 +632,40 @@ function emptyValues(options: DialogOptions): AppointmentInput {
     reason: "",
     notes: "",
     isFirstVisit: false,
+    sendReminder: true,
+    isOverbook: false,
   };
+}
+
+type NewPatient = { firstName: string; lastName: string; mobile: string; docNumber: string };
+
+function validateNewPatient(values: NewPatient): Partial<Record<keyof NewPatient, string>> {
+  const errors: Partial<Record<keyof NewPatient, string>> = {};
+  if (values.firstName.trim().length < 2) errors.firstName = "El nombre es obligatorio";
+  if (values.lastName.trim().length < 2) errors.lastName = "El apellido es obligatorio";
+  if (values.mobile.trim() && values.mobile.replace(/\D/g, "").length < 8) errors.mobile = "Celular invalido";
+  return errors;
+}
+
+function NewPatientField({
+  id,
+  label,
+  value,
+  error,
+  onChange,
+  ...input
+}: {
+  id: string;
+  label: string;
+  value: string;
+  error?: string;
+  onChange: (value: string) => void;
+} & Omit<React.ComponentProps<typeof Input>, "id" | "value" | "onChange">) {
+  return (
+    <div className="grid gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <Input id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={Boolean(error)} {...input} />
+      {error && <p className="text-destructive text-xs">{error}</p>}
+    </div>
+  );
 }

@@ -92,6 +92,8 @@ export function AgendaShell({
         reason: appointment.reason ?? "",
         notes: appointment.notes ?? "",
         isFirstVisit: appointment.isFirstVisit,
+        sendReminder: appointment.sendReminder,
+        isOverbook: appointment.isOverbook,
       },
     });
   }, []);

@@ -32,6 +32,11 @@ export function AppointmentCard({
   const status = appointment.status as AppointmentStatus;
   const flags = (
     <>
+      {appointment.isOverbook && (
+        <span className="shrink-0 rounded bg-orange-500 px-1 text-[9px] font-bold tracking-wide text-white uppercase" title="Sobreturno">
+          ST
+        </span>
+      )}
       {appointment.isFirstVisit && <Sparkles className="size-3 shrink-0 text-amber-500" />}
       {appointment.patientAlerts > 0 && <AlertTriangle className="text-destructive size-3 shrink-0" />}
     </>
@@ -44,10 +49,11 @@ export function AppointmentCard({
       style={style}
       title={`${formatTime(appointment.startsAt)} · ${appointment.patientName} · ${
         appointment.practiceName ?? appointment.reason ?? "Sin practica"
-      } · ${appointment.professionalName} · ${STATUS_LABEL[status]}`}
+      } · ${appointment.professionalName} · ${STATUS_LABEL[status]}${appointment.isOverbook ? " · Sobreturno" : ""}`}
       className={cn(
         "hover:ring-ring/50 flex w-full flex-col overflow-hidden rounded-md border border-l-4 px-2 py-1 text-left text-xs leading-tight transition hover:ring-2",
         STATUS_STYLE[status],
+        appointment.isOverbook && "border-dashed",
         className,
       )}
     >

@@ -45,6 +45,8 @@ export class AppointmentsService {
         reason: appointments.reason,
         notes: appointments.notes,
         isFirstVisit: appointments.isFirstVisit,
+        sendReminder: appointments.sendReminder,
+        isOverbook: appointments.isOverbook,
         patientId: appointments.patientId,
         patientName: sql<string>`${patients.lastName} || ', ' || ${patients.firstName}`,
         patientMobile: patients.mobile,
@@ -160,7 +162,8 @@ export class AppointmentsService {
       }
     }
 
-    if (conflicts.length > 0 && !values.force) {
+    // Un sobreturno se da a sabiendas encima de otro turno: no se frena.
+    if (conflicts.length > 0 && !values.force && !values.isOverbook) {
       throw new ConflictException({
         statusCode: 409,
         error: "AppointmentConflict",
@@ -189,6 +192,8 @@ export class AppointmentsService {
       reason: values.reason ?? null,
       notes: values.notes ?? null,
       isFirstVisit: values.isFirstVisit,
+      sendReminder: values.sendReminder,
+      isOverbook: values.isOverbook,
     };
 
     if (values.id) {

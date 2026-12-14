@@ -52,6 +52,12 @@ export const appointments = pgTable(
     /** Es la primera consulta del paciente: alimenta la metrica de pacientes nuevos. */
     isFirstVisit: boolean().notNull().default(false),
 
+    /** Si es false este turno no genera recordatorios, aunque el paciente los acepte. */
+    sendReminder: boolean().notNull().default(true),
+
+    /** Sobreturno: se dio a proposito encima de otro turno y se marca en la agenda. */
+    isOverbook: boolean().notNull().default(false),
+
     arrivedAt: timestamp({ withTimezone: true }),
     startedAt: timestamp({ withTimezone: true }),
     completedAt: timestamp({ withTimezone: true }),

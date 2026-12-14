@@ -177,6 +177,7 @@ export class RemindersService {
       .where(and(eq(reminders.appointmentId, appointmentId), eq(reminders.status, "pendiente")));
 
     if (!appointment.patient.remindersOptIn) return;
+    if (!appointment.sendReminder) return;
     if (appointment.status === "cancelado" || appointment.status === "ausente") return;
 
     const raw = appointment.patient.mobile ?? appointment.patient.phone;

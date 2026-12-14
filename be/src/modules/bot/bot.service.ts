@@ -700,6 +700,8 @@ export class BotService {
         reason: context.practiceName ?? undefined,
         notes: "Agendado por el paciente desde WhatsApp",
         isFirstVisit: false,
+        sendReminder: true,
+        isOverbook: false,
         force: false,
       } as never);
     } catch (error) {
