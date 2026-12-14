@@ -13,8 +13,10 @@ next-env.d.ts
 !.env.example
 !.env.prod.example
 
-storage/
-uploads/
+/storage/
+/be/storage/
+/uploads/
+/be/uploads/
 
 .DS_Store
 Thumbs.db
