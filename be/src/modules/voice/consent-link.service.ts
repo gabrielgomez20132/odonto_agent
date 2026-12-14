@@ -104,9 +104,10 @@ export class ConsentLinkService {
       .where(eq(consents.id, row.id));
 
     // Si la TV del consultorio esta mostrando justo este QR, se entera.
-    const scene = this.bus.get(row.clinicId);
-    if (scene.consent?.id === row.id) {
-      this.bus.patch(row.clinicId, {
+    for (const key of this.bus.keysOf(row.clinicId)) {
+      const scene = this.bus.get(key);
+      if (scene.consent?.id !== row.id) continue;
+      this.bus.patch(key, {
         status: "saved",
         message: `${signed.patientName} firmó el consentimiento. Ya quedó archivado en su historia.`,
         consent: { ...scene.consent, signed: true },

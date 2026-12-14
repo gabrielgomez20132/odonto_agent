@@ -55,7 +55,16 @@ export function StatusPill({ status }: { status: VoiceStatus }) {
  * Lo que se ve en la TV del consultorio. Esta pensado para leerse de lejos:
  * poco texto, letra grande y alto contraste.
  */
-export function SceneView({ scene, clinicName }: { scene: VoiceScene; clinicName: string }) {
+export function SceneView({
+  scene,
+  clinicName,
+  locationName = null,
+}: {
+  scene: VoiceScene;
+  clinicName: string;
+  /** Sede de esta pantalla (null si la clinica tiene una sola). */
+  locationName?: string | null;
+}) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
@@ -68,8 +77,17 @@ export function SceneView({ scene, clinicName }: { scene: VoiceScene; clinicName
     <div className="flex min-h-svh flex-col bg-slate-950 text-slate-50">
       <header className="flex items-center justify-between gap-4 px-8 py-5">
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium tracking-wide text-slate-400 uppercase">{clinicName}</p>
+          <p className="truncate text-sm font-medium tracking-wide text-slate-400 uppercase">
+            {clinicName}
+            {(scene.location ?? locationName) && <span className="text-sky-300"> · {scene.location ?? locationName}</span>}
+          </p>
           <h1 className="truncate text-3xl font-semibold">{scene.patient?.name ?? "Sin paciente"}</h1>
+          {scene.attending && (
+            <p className="mt-1 truncate text-lg text-slate-300">
+              Atiende: <span className="font-medium text-white">{scene.attending.name}</span>
+              {scene.attending.detail && <span className="text-slate-400"> · {scene.attending.detail}</span>}
+            </p>
+          )}
         </div>
         <StatusPill status={status} />
       </header>

@@ -166,6 +166,24 @@ export function respuestaCorta(texto: string): "confirmar" | "cancelar" | null {
 
 const DIAS = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"] as const;
 
+const CORTA_SEDE = new Set([
+  "de", "del", "para", "hoy", "manana", "pasado", "ayer", "lunes", "martes", "miercoles", "jueves", "viernes",
+  "sabado", "domingo", "confirmados", "confirmado", "sin", "en", "que", "y", "con", "turnos", "turno", "agenda",
+]);
+
+/** "Los turnos de la sede Norte" -> "norte"; "de todas las sedes" -> "todas". */
+function sedeNombrada(t: string): string | null {
+  if (/\btodas las sedes\b/.test(t)) return "todas";
+  const m = t.match(/\bsede\s+(?:de\s+)?(.+)$/);
+  if (!m) return null;
+  const words: string[] = [];
+  for (const w of m[1]!.split(" ")) {
+    if (CORTA_SEDE.has(w)) break;
+    words.push(w);
+  }
+  return words.join(" ").trim() || null;
+}
+
 /** Estado de turno nombrado en la frase: "confirmados", "sin confirmar", "faltaron"... */
 function estadoTurno(t: string) {
   if (/\b(sin confirmar|no confirmad\w*|pendientes? de confirmar|falta confirmar|programad\w*)\b/.test(t)) return "programado" as const;
@@ -188,7 +206,9 @@ function leerTurnos(t: string): VoiceCommand | null {
   const corta = t.split(" ").length <= 6;
   const after = corta && /\b(el que le sigue|que le sigue|el que viene despues|y despues|y luego|despues de (?:ese|esa|el|ella)|el de despues|el siguiente a ese|y el siguiente|(?:^|y )el otro$)/.test(t);
   const before = corta && /\b(el anterior|y antes|el de antes|el que estaba antes|antes de (?:ese|esa))\b/.test(t);
-  if (after || before) return { intent: "turnos_ver", day: "hoy", mine: false, next: true, read: false, move: after ? 1 : -1, status: null };
+  if (after || before) {
+    return { intent: "turnos_ver", day: "hoy", mine: false, next: true, read: false, move: after ? 1 : -1, status: null, locationQuery: null };
+  }
 
   const next = /\b(quien sigue|quien viene|que sigue|quien es el (?:proximo|siguiente)|(?:proximo|siguiente) (?:paciente|turno))\b/.test(t);
   // Todo lo que habla de cuando VUELVE el paciente es de su ficha, no de la agenda del dia.
@@ -205,6 +225,7 @@ function leerTurnos(t: string): VoiceCommand | null {
   const read = /\b(le[eo]|lee|leer|leeme|lea|decime|nombrame)\b/.test(t) && !next;
   return {
     intent: "turnos_ver",
+    locationQuery: sedeNombrada(t),
     day,
     mine,
     next: next || (mine && /\b(siguiente|proximo|cuando)\b/.test(t)),

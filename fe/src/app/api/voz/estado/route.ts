@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ApiError, api } from "@/server/api";
 import { getCurrentUser } from "@/server/session";
+import { getActiveLocation } from "@/server/clinic";
 
 /** "Escuchando" / "procesando": lo que la pantalla del consultorio muestra mientras se habla. */
 export async function POST(request: Request) {
@@ -11,7 +12,7 @@ export async function POST(request: Request) {
   if (!body) return NextResponse.json({ message: "Pedido inválido." }, { status: 400 });
 
   try {
-    await api.post("/voice/status", body);
+    await api.post("/voice/status", { ...body, locationId: (await getActiveLocation())?.id ?? null });
     return new NextResponse(null, { status: 204 });
   } catch (error) {
     const status = error instanceof ApiError ? error.status : 500;

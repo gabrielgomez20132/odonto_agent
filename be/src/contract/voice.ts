@@ -54,6 +54,8 @@ export const voiceCommandSchema = z.discriminatedUnion("intent", [
       .enum(["programado", "confirmado", "en_sala", "en_atencion", "completado", "ausente", "cancelado"])
       .nullable()
       .default(null),
+    /** "Los turnos de la sede Norte": se busca por nombre. "todas" = todas las sedes. */
+    locationQuery: z.string().trim().max(80).nullable().default(null),
   }),
   z.object({ intent: z.literal("inicio") }),
   z.object({ intent: z.literal("odontograma_ver") }),
@@ -113,6 +115,8 @@ export const voiceRequestSchema = z.object({
   options: z.array(voiceCommandSchema).max(9).nullable().optional(),
   /** Si es true, los comandos que escriben se ejecutan sin pedir confirmacion. */
   autoConfirm: z.boolean().default(false),
+  /** Sede elegida en la app de quien habla: cada sede tiene su propia pantalla. */
+  locationId: uuid.nullable().optional(),
 });
 export type VoiceRequestValues = z.output<typeof voiceRequestSchema>;
 
@@ -123,6 +127,7 @@ export const voiceStatusSchema = z.object({
   highlight: z.array(toothNumberSchema).max(32).optional(),
   /** Paso de la explicacion que se esta leyendo. */
   step: z.number().int().min(0).max(30).nullable().optional(),
+  locationId: uuid.nullable().optional(),
 });
 export type VoiceStatusValues = z.output<typeof voiceStatusSchema>;
 
@@ -171,6 +176,10 @@ export type VoiceScene = {
   education: { topic: EducationTopic; title: string; steps: { title: string; text: string }[] } | null;
   consent: { id: string; title: string; signUrl: string; expiresAt: string; signed: boolean } | null;
   whatsapp: { to: string; what: string; simulated: boolean; sentAt: string } | null;
+  /** Quien esta atendiendo (el profesional de quien habla), para la TV. */
+  attending: { name: string; detail: string | null } | null;
+  /** Sede de esta pantalla. null si la clinica tiene una sola: no hace falta aclararla. */
+  location: string | null;
   /** Turnos a la vista: los del dia o los proximos del paciente. */
   agenda: {
     title: string;
@@ -178,6 +187,8 @@ export type VoiceScene = {
     nextIndex: number | null;
     /** El ultimo turno que se nombro ("sigue Sofia..."): desde ahi cuenta "el que le sigue". */
     focusIndex: number | null;
+    /** Sede de los turnos (null: todas, o la clinica tiene una sola). */
+    location: string | null;
   } | null;
   updatedAt: string;
 };

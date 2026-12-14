@@ -17,6 +17,8 @@ export function emptyScene(): VoiceScene {
     consent: null,
     whatsapp: null,
     agenda: null,
+    attending: null,
+    location: null,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -27,6 +29,14 @@ export function emptyScene(): VoiceScene {
  * guardado en la base). Con mas de una instancia de la API habria que pasarlo
  * a Redis; con una sola alcanza.
  */
+/**
+ * Cada sede tiene su propia pantalla: lo que se dicta en la Sede Centro no
+ * aparece en la TV de la Sede Norte.
+ */
+export function screenKey(clinicId: string, locationId: string | null | undefined): string {
+  return `${clinicId}:${locationId ?? "general"}`;
+}
+
 @Injectable()
 export class VoiceBus {
   private readonly scenes = new Map<string, VoiceScene>();
@@ -47,6 +57,11 @@ export class VoiceBus {
   /** Cambia solo algunos campos, por ejemplo "escuchando". */
   patch(clinicId: string, patch: Partial<VoiceScene>): VoiceScene {
     return this.set(clinicId, { ...this.get(clinicId), ...patch });
+  }
+
+  /** Pantallas de una clinica (todas sus sedes), por ejemplo para avisar una firma. */
+  keysOf(clinicId: string): string[] {
+    return [...this.scenes.keys()].filter((key) => key.startsWith(`${clinicId}:`));
   }
 
   subscribe(clinicId: string, listener: (scene: VoiceScene) => void): () => void {

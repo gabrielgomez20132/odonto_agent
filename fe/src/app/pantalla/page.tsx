@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { VoiceScreen } from "@/components/voice/voice-screen";
 import { api } from "@/server/api";
-import { getClinic } from "@/server/clinic";
+import { getActiveLocation, getClinic, getLocations } from "@/server/clinic";
 import { requireUser } from "@/server/session";
 import type { VoiceScene } from "@odonto/be/contract";
 import { requirePermission } from "@/server/permissions";
@@ -18,7 +18,10 @@ export const dynamic = "force-dynamic";
 export default async function ScreenPage() {
   await requirePermission("voz", "editar");
   await requireUser();
-  const [clinic, scene] = await Promise.all([getClinic(), api.get<VoiceScene>("/voice/screen")]);
+  const [clinic, location, locations] = await Promise.all([getClinic(), getActiveLocation(), getLocations()]);
+  const scene = await api.get<VoiceScene>(`/voice/screen${location ? `?locationId=${location.id}` : ""}`);
+  // Con una sola sede no hace falta aclararla.
+  const locationName = locations.length > 1 ? (location?.name ?? null) : null;
 
-  return <VoiceScreen initialScene={scene} clinicName={clinic.name} />;
+  return <VoiceScreen initialScene={scene} clinicName={clinic.name} locationName={locationName} />;
 }

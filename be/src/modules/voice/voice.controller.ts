@@ -7,7 +7,9 @@ import {
   HttpStatus,
   MessageEvent,
   Param,
+  ParseUUIDPipe,
   Post,
+  Query,
   Req,
   Sse,
 } from "@nestjs/common";
@@ -28,7 +30,7 @@ import { Public } from "../../common/decorators/public.decorator";
 import { zodBody } from "../../common/pipes/zod-validation.pipe";
 import type { RequestUser } from "../../common/types";
 import { ConsentLinkService } from "./consent-link.service";
-import { VoiceBus } from "./voice.bus";
+import { screenKey, VoiceBus } from "./voice.bus";
 import { VoiceService } from "./voice.service";
 
 /**
@@ -62,17 +64,21 @@ export class VoiceController {
 
   @Get("screen")
   @ApiOperation({ summary: "Qué está mostrando la pantalla del consultorio ahora" })
-  screen(@CurrentUser() user: RequestUser) {
-    return this.voice.currentScene(user.clinicId);
+  screen(@CurrentUser() user: RequestUser, @Query("locationId", new ParseUUIDPipe({ optional: true })) locationId?: string) {
+    return this.voice.currentScene(user.clinicId, locationId ?? null);
   }
 
   /** Eventos para la TV: la escena actual al conectarse y cada cambio despues. */
   @Sse("screen/stream")
   @ApiOperation({ summary: "Pantalla del consultorio en tiempo real (SSE)" })
-  stream(@CurrentUser() user: RequestUser): Observable<MessageEvent> {
+  stream(
+    @CurrentUser() user: RequestUser,
+    @Query("locationId", new ParseUUIDPipe({ optional: true })) locationId?: string,
+  ): Observable<MessageEvent> {
+    const key = screenKey(user.clinicId, locationId);
     return new Observable<MessageEvent>((subscriber) => {
-      subscriber.next({ data: this.bus.get(user.clinicId) });
-      const off = this.bus.subscribe(user.clinicId, (scene) => subscriber.next({ data: scene }));
+      subscriber.next({ data: this.bus.get(key) });
+      const off = this.bus.subscribe(key, (scene) => subscriber.next({ data: scene }));
       // Algunos proxies cortan las conexiones mudas; un latido cada 20 s las mantiene.
       const heartbeat = setInterval(() => subscriber.next({ type: "ping", data: "" }), 20_000);
       return () => {

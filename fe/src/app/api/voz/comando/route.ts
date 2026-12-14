@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { ApiError, api } from "@/server/api";
 import { getCurrentUser } from "@/server/session";
+import { getActiveLocation } from "@/server/clinic";
 
 /**
  * El navegador manda lo que se dijo; la API lo interpreta y lo ejecuta. Pasa
@@ -15,7 +16,7 @@ export async function POST(request: Request) {
   if (!body) return NextResponse.json({ message: "Pedido inválido." }, { status: 400 });
 
   try {
-    return NextResponse.json(await api.post("/voice/command", body));
+    return NextResponse.json(await api.post("/voice/command", { ...body, locationId: (await getActiveLocation())?.id ?? null }));
   } catch (error) {
     const status = error instanceof ApiError ? error.status : 500;
     const message = error instanceof ApiError ? error.message : "No pudimos procesar el comando.";

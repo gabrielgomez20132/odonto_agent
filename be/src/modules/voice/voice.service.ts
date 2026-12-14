@@ -19,7 +19,7 @@ import {
 } from "../../contract";
 import { DRIZZLE } from "../../database/database.module";
 import type { Database } from "../../database/client";
-import { clinics, patients, practices, toothStates } from "../../database/schema/index";
+import { clinics, locations, patients, practices, professionals, toothStates, users } from "../../database/schema/index";
 import type { RequestUser } from "../../common/types";
 import { ConsentsService } from "../consents/consents.service";
 import { FilesService } from "../files/files.service";
@@ -33,9 +33,15 @@ import { EDUCATION } from "./education";
 import { interpretar, nombrePaciente } from "./parser";
 import { limpiar as limpiarParaNombre } from "./spanish";
 import { conTildes, formatearPesos, limpiar } from "./spanish";
-import { emptyScene, VoiceBus } from "./voice.bus";
+import { emptyScene, screenKey, VoiceBus } from "./voice.bus";
 
-type Ctx = { patientId: string | null; autoConfirm: boolean };
+type Ctx = {
+  patientId: string | null;
+  autoConfirm: boolean;
+  /** Sede de quien habla y su pantalla. */
+  locationId: string | null;
+  screen: string;
+};
 
 /** Resultado parcial de preparar un comando que escribe: listo para confirmar, o hay que aclarar. */
 type Prepared =
@@ -168,13 +174,13 @@ export class VoiceService {
   /* Entrada                                                           */
   /* ================================================================ */
 
-  currentScene(clinicId: string): VoiceScene {
-    return this.bus.get(clinicId);
+  currentScene(clinicId: string, locationId: string | null): VoiceScene {
+    return this.bus.get(screenKey(clinicId, locationId));
   }
 
   /** "Escuchando" / "procesando" que manda el micro, para que la TV lo muestre. */
   publishStatus(clinicId: string, values: VoiceStatusValues): void {
-    this.bus.patch(clinicId, {
+    this.bus.patch(screenKey(clinicId, values.locationId), {
       status: values.status,
       ...(values.heard !== undefined ? { heard: values.heard } : {}),
       ...(values.highlight !== undefined ? { highlight: values.highlight } : {}),
@@ -183,22 +189,27 @@ export class VoiceService {
   }
 
   async command(user: RequestUser, request: VoiceRequestValues): Promise<VoiceResult> {
+    const screen = screenKey(user.clinicId, request.locationId);
     const ctx: Ctx = {
-      patientId: request.patientId ?? this.bus.get(user.clinicId).patient?.id ?? null,
+      patientId: request.patientId ?? this.bus.get(screen).patient?.id ?? null,
       autoConfirm: request.autoConfirm,
+      locationId: request.locationId ?? null,
+      screen,
     };
 
     // "Procesando" lo marca el servidor y no el navegador: si lo mandaba el
     // navegador en otro pedido, podia llegar despues del resultado y la TV
     // quedaba colgada en "Procesando".
     const looksLikeCommand = interpretar(request.text).intent !== "desconocido";
-    if (looksLikeCommand) this.bus.patch(user.clinicId, { status: "processing", heard: request.text });
+    if (looksLikeCommand) this.bus.patch(ctx.screen, { status: "processing", heard: request.text });
 
     try {
       const result = await this.handle(user, ctx, request);
       // La escena guarda lo que se escucho, para que la TV lo muestre.
-      this.bus.set(user.clinicId, { ...result.scene, heard: request.text });
-      return { ...result, scene: this.bus.get(user.clinicId) };
+      // Arriba de la TV: quien atiende y, si hay varias, en que sede.
+      const [attending, location] = await Promise.all([this.attendingOf(user), this.locationLabel(user.clinicId, ctx.locationId)]);
+      this.bus.set(ctx.screen, { ...result.scene, heard: request.text, attending, location });
+      return { ...result, scene: this.bus.get(ctx.screen) };
     } catch (error) {
       return this.failure(user, ctx, request.text, error);
     }
@@ -433,7 +444,7 @@ export class VoiceService {
     await this.checkAccess(user, command);
     switch (command.intent) {
       case "inicio":
-        this.bus.set(user.clinicId, emptyScene());
+        this.bus.set(ctx.screen, emptyScene());
         return this.say(user, ctx, "done", "Listo, pantalla en inicio.", { patientId: null, view: "inicio", keepPatient: false });
 
       case "abrir_paciente":
@@ -553,6 +564,50 @@ export class VoiceService {
     });
   }
 
+  private readonly lookups = new Map<string, { value: unknown; at: number }>();
+
+  /** Pequeño cache en memoria: nombres de sedes y profesionales cambian muy poco. */
+  private async cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+    const hit = this.lookups.get(key);
+    if (hit && Date.now() - hit.at < 60_000) return hit.value as T;
+    const value = await load();
+    this.lookups.set(key, { value, at: Date.now() });
+    return value;
+  }
+
+  private locationsOf(clinicId: string): Promise<{ id: string; name: string }[]> {
+    return this.cached(`sedes:${clinicId}`, () =>
+      this.db
+        .select({ id: locations.id, name: locations.name })
+        .from(locations)
+        .where(eq(locations.clinicId, clinicId))
+        .orderBy(asc(locations.name)),
+    );
+  }
+
+  /** Nombre de la sede para la TV; con una sola sede no se muestra. */
+  private async locationLabel(clinicId: string, locationId: string | null): Promise<string | null> {
+    const sedes = await this.locationsOf(clinicId);
+    if (sedes.length <= 1) return null;
+    return sedes.find((l) => l.id === locationId)?.name ?? null;
+  }
+
+  /** El profesional de quien habla (o su nombre de usuario si no atiende). */
+  private attendingOf(user: RequestUser): Promise<VoiceScene["attending"]> {
+    return this.cached(`atiende:${user.id}`, async () => {
+      if (user.professionalId) {
+        const [p] = await this.db
+          .select({ firstName: professionals.firstName, lastName: professionals.lastName, specialty: professionals.specialty })
+          .from(professionals)
+          .where(and(eq(professionals.id, user.professionalId), eq(professionals.clinicId, user.clinicId)))
+          .limit(1);
+        if (p) return { name: `${p.firstName} ${p.lastName}`, detail: p.specialty ?? null };
+      }
+      const [u] = await this.db.select({ name: users.name }).from(users).where(eq(users.id, user.id)).limit(1);
+      return u?.name ? { name: u.name, detail: null } : null;
+    });
+  }
+
   /** Pacientes que coinciden en la mayor cantidad de palabras del nombre dicho. */
   private async similarPatients(user: RequestUser, tokens: string[]) {
     const fullName = plain(sql`${patients.firstName} || ' ' || ${patients.lastName}`);
@@ -578,7 +633,7 @@ export class VoiceService {
 
   private needPatient(user: RequestUser, ctx: Ctx): VoiceResult | null {
     if (ctx.patientId) return null;
-    const scene = { ...this.bus.get(user.clinicId), status: "error" as const, message: "Primero decime qué paciente estamos atendiendo." };
+    const scene = { ...this.bus.get(ctx.screen), status: "error" as const, message: "Primero decime qué paciente estamos atendiendo." };
     return {
       outcome: "error",
       reply: scene.message,
@@ -942,7 +997,7 @@ export class VoiceService {
   ): Promise<VoiceResult> {
     // "¿Y el que le sigue?": se recorre la lista que ya esta en la TV, sin volver a buscar.
     if (command.move !== 0) {
-      const previous = this.bus.get(user.clinicId);
+      const previous = this.bus.get(ctx.screen);
       const shown = previous.view === "turnos" ? previous.agenda : null;
       if (!shown || shown.items.length === 0) {
         return this.say(user, ctx, "error", 'Primero pedime los turnos, por ejemplo: "mostrame la agenda".', { status: "error" });
@@ -965,6 +1020,27 @@ export class VoiceService {
         status: "idle",
         agenda: { ...shown, focusIndex: index },
       });
+    }
+
+    // Sede: la nombrada ("de la sede Norte"), todas, o la de quien habla.
+    // Con una sola sede no se filtra ni se menciona.
+    const sedes = await this.locationsOf(user.clinicId);
+    let sede: { id: string; name: string } | null = null;
+    if (sedes.length > 1 && !command.mine) {
+      if (command.locationQuery === "todas") {
+        sede = null;
+      } else if (command.locationQuery) {
+        const wanted = sinTildes(command.locationQuery);
+        sede = sedes.find((l) => sinTildes(l.name).includes(wanted)) ?? null;
+        if (!sede) {
+          return this.say(user, ctx, "error", `No encontré la sede "${command.locationQuery}". Las sedes son: ${sedes.map((l) => l.name).join(", ")}.`, {
+            status: "error",
+            keepPatient: true,
+          });
+        }
+      } else {
+        sede = sedes.find((l) => l.id === ctx.locationId) ?? null;
+      }
     }
 
     const [clinic] = await this.db
@@ -997,8 +1073,10 @@ export class VoiceService {
       const fecha = new Intl.DateTimeFormat("es-AR", { timeZone, weekday: "long", day: "numeric", month: "long" }).format(day).replace(",", "");
       const rel = { hoy: "hoy", manana: "mañana", pasado: "pasado mañana", ayer: "ayer" }[command.day as string];
       const filtro = command.status ? ` ${ESTADO_PLURAL[command.status]}` : "";
-      title = `Turnos${filtro} ${rel ? `de ${rel} · ${fecha}` : `del ${fecha}`}`;
-      cuando = rel ? `${rel}, ${fecha},` : `el ${fecha}`;
+      const enSede = sedes.length > 1 ? (sede ? sede.name : "Todas las sedes") : null;
+      title = `Turnos${filtro} ${rel ? `de ${rel}` : `del ${fecha}`}${enSede ? ` · ${enSede}` : ""}${rel ? ` · ${fecha}` : ""}`;
+      const dondeDicho = sedes.length > 1 ? (sede ? ` en ${sede.name}` : " en todas las sedes") : "";
+      cuando = rel ? `${rel}, ${fecha},${dondeDicho}` : `el ${fecha}${dondeDicho}`;
     }
 
     const rows = await this.db.execute(sql`
@@ -1020,6 +1098,7 @@ export class VoiceService {
         and a.starts_at <= ${to}
         ${command.mine ? sql`and a.patient_id = ${ctx.patientId} and a.status <> 'cancelado'` : sql``}
         ${command.status ? sql`and a.status = ${command.status}` : sql``}
+        ${sede ? sql`and a.location_id = ${sede.id}` : sql``}
       order by a.starts_at
       limit ${command.mine ? 8 : 40}
     `);
@@ -1097,6 +1176,7 @@ export class VoiceService {
         nextIndex: next ? nextIndex : null,
         // "¿Quien sigue?" nombra al proximo: desde ahi cuenta "el que le sigue".
         focusIndex: next ? nextIndex : null,
+        location: sedes.length > 1 ? (sede?.name ?? "Todas las sedes") : null,
       },
       speak,
     });
@@ -1201,7 +1281,7 @@ export class VoiceService {
       agenda?: VoiceScene["agenda"];
     } = {},
   ): Promise<VoiceResult> {
-    const previous = this.bus.get(user.clinicId);
+    const previous = this.bus.get(ctx.screen);
     const view = options.view ?? previous.view;
 
     const scene = await this.buildScene(user, ctx.patientId, view, {
@@ -1236,7 +1316,7 @@ export class VoiceService {
     reply: string,
     options: { status?: VoiceScene["status"]; pending?: VoiceCommand | null; patientId?: string | null; view?: VoiceView; keepPatient?: boolean } = {},
   ): Promise<VoiceResult> {
-    const previous = this.bus.get(user.clinicId);
+    const previous = this.bus.get(ctx.screen);
     const scene: VoiceScene = {
       ...previous,
       ...(options.view ? { view: options.view } : {}),
@@ -1283,7 +1363,8 @@ export class VoiceService {
     if (!(error instanceof HttpException)) this.logger.error(`Comando de voz fallido: ${String(error)}`);
 
     const result = await this.say(user, ctx, "error", message, { status: "error" });
-    this.bus.set(user.clinicId, { ...result.scene, heard });
+    const before = this.bus.get(ctx.screen);
+    this.bus.set(ctx.screen, { ...result.scene, heard, attending: before.attending, location: before.location });
     return result;
   }
 }

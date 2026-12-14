@@ -1,5 +1,6 @@
 import { ApiError, apiRaw } from "@/server/api";
 import { getCurrentUser } from "@/server/session";
+import { getActiveLocation } from "@/server/clinic";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,9 @@ export async function GET() {
   if (!user) return new Response("No hay sesión activa.", { status: 401 });
 
   try {
-    const upstream = await apiRaw("/voice/screen/stream");
+    // Cada sede tiene su pantalla: la TV muestra la de la sede elegida en este navegador.
+    const location = await getActiveLocation();
+    const upstream = await apiRaw(`/voice/screen/stream${location ? `?locationId=${location.id}` : ""}`);
     return new Response(upstream.body, {
       headers: {
         "Content-Type": "text/event-stream; charset=utf-8",

@@ -10,7 +10,15 @@ import { VoiceDock } from "./voice-dock";
  * La pantalla del consultorio: muestra lo que pasa en la sesion de voz,
  * venga de donde venga (el micro de esta misma PC o el de otro dispositivo).
  */
-export function VoiceScreen({ initialScene, clinicName }: { initialScene: VoiceScene; clinicName: string }) {
+export function VoiceScreen({
+  initialScene,
+  clinicName,
+  locationName,
+}: {
+  initialScene: VoiceScene;
+  clinicName: string;
+  locationName: string | null;
+}) {
   const [scene, setScene] = useState(initialScene);
   const [connected, setConnected] = useState(false);
 
@@ -46,7 +54,7 @@ export function VoiceScreen({ initialScene, clinicName }: { initialScene: VoiceS
 
   return (
     <>
-      <SceneView scene={scene} clinicName={clinicName} />
+      <SceneView scene={scene} clinicName={clinicName} locationName={locationName} />
 
       <div className="fixed bottom-4 left-4 z-40 flex items-center gap-2 text-xs text-slate-400 print:hidden">
         {connected ? <Wifi className="size-4 text-emerald-400" /> : <WifiOff className="size-4 text-red-400" />}

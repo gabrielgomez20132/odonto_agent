@@ -187,7 +187,7 @@ describe("comandos", () => {
 
   it("muestra los turnos", () => {
     const t = (x: string) => interpretar(x) as Record<string, unknown>;
-    assert.deepEqual(t("mostrame los turnos de hoy"), { intent: "turnos_ver", day: "hoy", mine: false, next: false, read: false, move: 0, status: null });
+    assert.deepEqual(t("mostrame los turnos de hoy"), { intent: "turnos_ver", day: "hoy", mine: false, next: false, read: false, move: 0, status: null, locationQuery: null });
     assert.equal(t("turnos de mañana").day, "manana");
     assert.equal(t("la agenda del jueves").day, "jueves");
     assert.equal(t("¿quién sigue?").next, true);
@@ -225,5 +225,13 @@ describe("comandos", () => {
     assert.equal(st("turnos cancelados"), "cancelado");
     assert.equal(st("pacientes atendidos hoy"), "completado");
     assert.equal(st("mostrame la agenda"), null);
+  });
+
+  it("filtra los turnos por sede si la nombran", () => {
+    const sede = (x: string) => (interpretar(x) as { locationQuery?: string | null }).locationQuery;
+    assert.equal(sede("los turnos de la sede Norte"), "norte");
+    assert.equal(sede("turnos confirmados de la sede centro de mañana"), "centro");
+    assert.equal(sede("la agenda de hoy de todas las sedes"), "todas");
+    assert.equal(sede("mostrame la agenda"), null);
   });
 });
